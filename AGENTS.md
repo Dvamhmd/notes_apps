@@ -21,4 +21,4 @@ Follow every rule below on every turn. Prioritize speed, accuracy, and minimal t
 ## 4. Concise Output
 - Keep replies short and direct: state what changed (with clickable file links) and exact verification results.
 - No filler, no restating the prompt, no pasting unchanged code.
-- End every completed task with a copy-ready one-liner in a code block: `git add . && git commit -m "<type>(<scope>): <summary>" && git push origin main`; never run git commit/push unless explicitly requested.
+- End every completed task with a copy-ready one-liner in a code block: `git add . ; git commit -m "<type>(<scope>): <summary>" ; git push origin main`; never run git commit/push unless explicitly requested.

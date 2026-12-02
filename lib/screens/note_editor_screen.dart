@@ -555,6 +555,93 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     return FontWeight.w500;
   }
 
+  double _resolveListExtraIndent(Map<String, Attribute> attrs) {
+    final indentValue = (attrs[Attribute.indent.key]?.value as num?)?.toDouble() ?? 0.0;
+    return (15.0 * _zoomScale) * indentValue;
+  }
+
+  HorizontalSpacing _buildListIndentWidth(
+    Block block,
+    BuildContext context,
+    int count,
+    LeadingBlockNumberPointWidth numberPointWidthBuilder,
+  ) {
+    final attrs = block.style.attributes;
+    final listAttr = attrs[Attribute.list.key];
+    if (listAttr != Attribute.ul && listAttr != Attribute.ol) {
+      return TextBlockUtils.defaultIndentWidthBuilder(
+        block,
+        context,
+        count,
+        numberPointWidthBuilder,
+      );
+    }
+
+    final extraIndent = _resolveListExtraIndent(attrs);
+
+    var maxFontSize = 0.0;
+    var hasBold = false;
+    for (final child in block.children) {
+      final lineSize = _resolveEffectiveFontSize(child, null) * _zoomScale;
+      if (lineSize > maxFontSize) {
+        maxFontSize = lineSize;
+      }
+      if (!hasBold && _resolveEffectiveFontWeight(child, null) == FontWeight.w700) {
+        hasBold = true;
+      }
+    }
+    if (maxFontSize <= 0.0) {
+      maxFontSize = 15.0 * _zoomScale;
+    }
+
+    if (listAttr == Attribute.ul) {
+      final bulletSize = (maxFontSize * 0.38).clamp(3.5 * _zoomScale, 14.0 * _zoomScale);
+      final paddingEnd = (maxFontSize * 0.45).clamp(6.0 * _zoomScale, 16.0 * _zoomScale);
+      return HorizontalSpacing(bulletSize + paddingEnd + extraIndent, 0);
+    }
+
+    final indentLevel = (attrs[Attribute.indent.key]?.value as num?)?.toInt() ?? 0;
+    var totalCount = count;
+    Node? prev = block.previous;
+    while (prev is Block && prev.style.attributes.containsKey(Attribute.list.key)) {
+      final prevIndent = (prev.style.attributes[Attribute.indent.key]?.value as num?)?.toInt() ?? 0;
+      if (prevIndent == indentLevel && prev.style.attributes[Attribute.list.key] == Attribute.ol) {
+        totalCount += prev.children.length;
+      } else if (prevIndent < indentLevel) {
+        break;
+      }
+      prev = prev.previous;
+    }
+
+    final String sampleNumber;
+    if (indentLevel % 3 == 1) {
+      sampleNumber = totalCount > 26 ? 'ww.' : 'w.';
+    } else if (indentLevel % 3 == 2) {
+      sampleNumber = totalCount >= 8 ? 'viii.' : 'iii.';
+    } else {
+      sampleNumber = '${'8' * '$totalCount'.length}.';
+    }
+
+    final paddingEnd = (maxFontSize * 0.4).clamp(6.0 * _zoomScale, 16.0 * _zoomScale);
+    final painter = TextPainter(
+      text: TextSpan(
+        text: sampleNumber,
+        style: TextStyle(
+          fontFamily: 'Poppins',
+          fontSize: maxFontSize,
+          fontWeight: hasBold ? FontWeight.w700 : FontWeight.w500,
+        ),
+      ),
+      textDirection: Directionality.maybeOf(context) ?? TextDirection.ltr,
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout();
+    final measuredWidth = painter.width;
+    painter.dispose();
+
+    final baseIndent = measuredWidth + paddingEnd + (1.0 * _zoomScale);
+    return HorizontalSpacing(baseIndent + extraIndent, 0);
+  }
+
   @override
   Widget build(BuildContext context) {
     return PopScope(
@@ -1033,8 +1120,8 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                                 final lineBoxHeight = nominalFontSize * effectiveHeight;
 
                                 if (config.attribute == Attribute.ul) {
+                                  final extraIndent = _resolveListExtraIndent(config.attrs);
                                   final bulletSize = (effectiveFontSize * 0.38).clamp(3.5 * _zoomScale, 14.0 * _zoomScale);
-                                  final leadingWidth = (effectiveFontSize * 1.7).clamp(24.0 * _zoomScale, 48.0 * _zoomScale);
                                   final paddingEnd = (effectiveFontSize * 0.45).clamp(6.0 * _zoomScale, 16.0 * _zoomScale);
 
                                   // Optical vertical center calculation for Poppins text glyphs
@@ -1044,20 +1131,20 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                                   final bulletTop = (opticalCenterY - (bulletSize / 2)).clamp(0.0, maxBulletTop);
 
                                   return Container(
-                                    width: leadingWidth,
                                     height: lineBoxHeight,
-                                    padding: EdgeInsetsDirectional.only(end: paddingEnd),
-                                    child: Align(
-                                      alignment: AlignmentDirectional.topEnd,
-                                      child: Padding(
-                                        padding: EdgeInsets.only(top: bulletTop),
-                                        child: Container(
-                                          width: bulletSize,
-                                          height: bulletSize,
-                                          decoration: BoxDecoration(
-                                            color: effectiveColor,
-                                            shape: BoxShape.circle,
-                                          ),
+                                    padding: EdgeInsetsDirectional.only(
+                                      start: extraIndent,
+                                      end: paddingEnd,
+                                    ),
+                                    alignment: AlignmentDirectional.topStart,
+                                    child: Padding(
+                                      padding: EdgeInsets.only(top: bulletTop),
+                                      child: Container(
+                                        width: bulletSize,
+                                        height: bulletSize,
+                                        decoration: BoxDecoration(
+                                          color: effectiveColor,
+                                          shape: BoxShape.circle,
                                         ),
                                       ),
                                     ),
@@ -1065,12 +1152,10 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                                 }
 
                                 if (config.attribute == Attribute.ol) {
+                                  final extraIndent = _resolveListExtraIndent(config.attrs);
                                   final numberStr =
                                       '${config.getIndexNumberByIndent ?? '1'}${config.withDot ? '.' : ''}';
                                   final paddingEnd = (effectiveFontSize * 0.4).clamp(6.0 * _zoomScale, 16.0 * _zoomScale);
-                                  final estimatedCharWidth = effectiveFontSize * 0.62;
-                                  final neededWidth = (numberStr.length * estimatedCharWidth) + paddingEnd + (4.0 * _zoomScale);
-                                  final dynamicWidth = neededWidth.clamp(28.0 * _zoomScale, 72.0 * _zoomScale);
 
                                   final effectiveStyle = TextStyle(
                                     fontFamily: 'Poppins',
@@ -1081,10 +1166,12 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                                   );
 
                                   return Container(
-                                    width: dynamicWidth,
                                     height: lineBoxHeight,
-                                    padding: EdgeInsetsDirectional.only(end: paddingEnd),
-                                    alignment: AlignmentDirectional.topEnd,
+                                    padding: EdgeInsetsDirectional.only(
+                                      start: extraIndent,
+                                      end: paddingEnd,
+                                    ),
+                                    alignment: AlignmentDirectional.topStart,
                                     child: Text(
                                       numberStr,
                                       style: effectiveStyle,
@@ -1094,7 +1181,9 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                                         height: effectiveHeight,
                                         forceStrutHeight: true,
                                       ),
-                                      textAlign: TextAlign.end,
+                                      textAlign: TextAlign.start,
+                                      maxLines: 1,
+                                      softWrap: false,
                                     ),
                                   );
                                 }
@@ -1171,6 +1260,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                                   const VerticalSpacing(0, 0),
                                   null,
                                   null,
+                                  indentWidthBuilder: _buildListIndentWidth,
                                 ),
                                 leading: DefaultTextBlockStyle(
                                   TextStyle(
