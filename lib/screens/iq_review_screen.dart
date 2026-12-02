@@ -256,15 +256,38 @@ class _IqReviewScreenState extends State<IqReviewScreen> {
                                       ),
                                     ),
                                     Expanded(
-                                      child: Text(
-                                        optText,
-                                        style: TextStyle(
-                                          fontSize: 13,
-                                          fontWeight: (isTargetCorrect || isUserChoice)
-                                              ? FontWeight.w600
-                                              : FontWeight.w400,
-                                          color: textColor,
-                                        ),
+                                      child: Row(
+                                        children: [
+                                          if (q.optionVisuals != null &&
+                                              optIdx < q.optionVisuals!.length) ...[
+                                            Container(
+                                              padding: const EdgeInsets.all(4),
+                                              margin: const EdgeInsets.only(right: 10),
+                                              decoration: BoxDecoration(
+                                                color: Colors.white,
+                                                borderRadius: BorderRadius.circular(8),
+                                                border: Border.all(
+                                                    color: const Color(0xFFE2E8F0)),
+                                              ),
+                                              child: IqOptionVisualWidget(
+                                                spec: q.optionVisuals![optIdx],
+                                                size: 40,
+                                              ),
+                                            ),
+                                          ],
+                                          Expanded(
+                                            child: Text(
+                                              optText,
+                                              style: TextStyle(
+                                                fontSize: 13,
+                                                fontWeight: (isTargetCorrect || isUserChoice)
+                                                    ? FontWeight.w600
+                                                    : FontWeight.w400,
+                                                color: textColor,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
                                       ),
                                     ),
                                     if (isUserChoice && !isTargetCorrect)

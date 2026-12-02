@@ -39,57 +39,76 @@ extension AgeGroupExtension on AgeGroup {
     }
   }
 
-  // Faktor kalibrasi baseline psikometri kecepatan & penalaran sesuai kurva perkembangan kognitif
+  // Offset kalibrasi norma psikometri per kelompok usia dalam satuan Standar Deviasi (theta).
+  // Berdasarkan kurva perkembangan fluid intelligence (WAIS/Raven/CFIT): untuk skor mentah
+  // yang sama, kelompok usia remaja awal dan senior mendapat kompensasi positif terhadap norma
+  // dewasa muda karena IQ selalu membandingkan individu dengan kelompok sebayanya.
+  double get ageThetaOffset {
+    switch (this) {
+      case AgeGroup.under16:
+        return 0.25; // Remaja awal: +3.75 poin IQ normatif dibanding dewasa muda
+      case AgeGroup.age16to21:
+        return 0.00; // Kelompok referensi puncak kecepatan belajar
+      case AgeGroup.age22to35:
+        return 0.00; // Kelompok referensi puncak stabilitas analitis
+      case AgeGroup.age36to50:
+        return 0.10; // Kompensasi ringan kecepatan pemrosesan fluida
+      case AgeGroup.above50:
+        return 0.30; // Senior: kompensasi kecepatan reaksi & pemrosesan visual alami
+    }
+  }
+
+  // Dipertahankan untuk kompatibilitas API lama; gunakan ageThetaOffset untuk kalkulasi IRT.
   double get normFactor {
     switch (this) {
       case AgeGroup.under16:
-        return 0.95; // Sedang berkembang
+        return 1.05;
       case AgeGroup.age16to21:
-        return 1.00; // Puncak kecepatan belajar
+        return 1.00;
       case AgeGroup.age22to35:
-        return 1.02; // Puncak stabilitas nalar nalar analitis
+        return 1.00;
       case AgeGroup.age36to50:
-        return 1.00; // Nalar kristalisasi tinggi
+        return 1.02;
       case AgeGroup.above50:
-        return 0.96; // Penyesuaian waktu reaksi alami
+        return 1.06;
     }
   }
 }
 
 enum IqCategory {
-  fluidLogic,       // Logika Abstrak & Matriks Pola
-  spatialVisual,    // Persepsi Spasial & Transformasi Bentuk
-  patternSeries,    // Deret Logika & Pola Numerik
-  relationalAnalogy,// Nalar Relasi Konseptual Sehari-hari
-  problemDeduction, // Pemecahan Masalah & Deduksi Situasional
+  fluidLogic,        // Matriks Pola Abstrak (Raven's Progressive Matrices)
+  spatialVisual,     // Persepsi & Transformasi Spasial 2D/3D
+  patternSeries,     // Deret Transformasi Visual (CFIT Series)
+  relationalAnalogy, // Klasifikasi & Topologi Figur (CFIT Classification & Conditions)
+  problemDeduction,  // Ekuivalensi Simbolik & Deduksi Logika (Figure Weights & Syllogism)
 }
 
 extension IqCategoryExtension on IqCategory {
   String get title {
     switch (this) {
       case IqCategory.fluidLogic:
-        return 'Logika Abstrak & Matriks Pola';
+        return 'Matriks Pola Abstrak (Raven)';
       case IqCategory.spatialVisual:
-        return 'Persepsi Spasial & Bentuk';
+        return 'Persepsi & Rotasi Spasial';
       case IqCategory.patternSeries:
-        return 'Pola Deret & Urutan Logis';
+        return 'Deret Transformasi Visual';
       case IqCategory.relationalAnalogy:
-        return 'Nalar Hubungan Konsep';
+        return 'Klasifikasi & Topologi Figur';
       case IqCategory.problemDeduction:
-        return 'Deduksi & Pemecahan Masalah';
+        return 'Deduksi & Ekuivalensi Logis';
     }
   }
 
   String get shortTitle {
     switch (this) {
       case IqCategory.fluidLogic:
-        return 'Logika Pola';
+        return 'Matriks';
       case IqCategory.spatialVisual:
         return 'Spasial';
       case IqCategory.patternSeries:
-        return 'Deret Pola';
+        return 'Deret Visual';
       case IqCategory.relationalAnalogy:
-        return 'Hubungan';
+        return 'Klasifikasi';
       case IqCategory.problemDeduction:
         return 'Deduksi';
     }
@@ -100,13 +119,13 @@ extension IqCategoryExtension on IqCategory {
       case IqCategory.fluidLogic:
         return Icons.grid_view_rounded;
       case IqCategory.spatialVisual:
-        return Icons.category_rounded;
+        return Icons.view_in_ar_rounded;
       case IqCategory.patternSeries:
         return Icons.auto_graph_rounded;
       case IqCategory.relationalAnalogy:
-        return Icons.compare_arrows_rounded;
+        return Icons.join_inner_rounded;
       case IqCategory.problemDeduction:
-        return Icons.psychology_rounded;
+        return Icons.balance_rounded;
     }
   }
 
@@ -128,15 +147,15 @@ extension IqCategoryExtension on IqCategory {
   String get description {
     switch (this) {
       case IqCategory.fluidLogic:
-        return 'Kemampuan nalar murni (Fluid Intelligence) dalam membaca matriks pola visual dan keteraturan tanpa perlu hafalan.';
+        return 'Penalaran induktif murni (Fluid Intelligence / Gf) lewat matriks visual 2×2 dan 3×3 tanpa kata atau hafalan rumus.';
       case IqCategory.spatialVisual:
-        return 'Kemampuan membayangkan rotasi bentuk 2D/3D, simetri, dan transformasi jaring-jaring objek di dalam pikiran.';
+        return 'Kemampuan memanipulasi objek 2D/3D secara mental: rotasi, refleksi, lipatan simetris, jaring kubus, dan susunan balok.';
       case IqCategory.patternSeries:
-        return 'Ketajaman mengidentifikasi pola pergantian, lompatan deret angka logis, dan ritme urutan simbolik.';
+        return 'Ketajaman membaca progresi perubahan bentuk, rotasi, arsiran, dan posisi elemen secara berurutan (CFIT Series).';
       case IqCategory.relationalAnalogy:
-        return 'Kecakapan memahami korelasi fungsi sebab-akibat antar hal umum di kehidupan sehari-hari secara netral.';
+        return 'Mengidentifikasi anomali struktur visual (Odd-One-Out) dan kondisi topologi irisan kurva tanpa bahasa (CFIT Classification & Conditions).';
       case IqCategory.problemDeduction:
-        return 'Kecekatan memproses aturan kondisi, eliminasi logika, dan menemukan kesimpulan yang pasti benar.';
+        return 'Penalaran ekuivalensi simbolik (Figure Weights), eliminasi kondisi, dan silogisme logis murni bebas pengetahuan umum.';
     }
   }
 }
@@ -146,6 +165,9 @@ enum DiagramType {
   ravenMatrix3x3,
   ravenMatrix2x2,
   shapeSequenceVisual,
+  visualClassification,
+  topologyCondition,
+  figureWeights,
   gridRotationVisual,
   scaleBalanceVisual,
   diceNetVisual,
@@ -162,9 +184,12 @@ class IqQuestion {
   final DiagramType diagramType;
   final Map<String, dynamic>? diagramData;
   final List<String> options;
+  final List<Map<String, dynamic>>? optionVisuals;
   final int correctOptionIndex;
   final String explanation;
   final int difficulty; // 1: Easy, 2: Medium, 3: Hard
+  final double? irtDifficulty; // Parameter b dalam IRT (logit)
+  final double? irtDiscrimination; // Parameter a dalam IRT
 
   const IqQuestion({
     required this.id,
@@ -173,10 +198,58 @@ class IqQuestion {
     this.diagramType = DiagramType.none,
     this.diagramData,
     required this.options,
+    this.optionVisuals,
     required this.correctOptionIndex,
     required this.explanation,
     this.difficulty = 2,
+    this.irtDifficulty,
+    this.irtDiscrimination,
   });
+
+  double get effectiveIrtB {
+    if (irtDifficulty != null) return irtDifficulty!;
+    switch (difficulty) {
+      case 1:
+        return -0.65;
+      case 3:
+        return 1.45;
+      default:
+        return 0.45;
+    }
+  }
+
+  double get effectiveIrtA {
+    if (irtDiscrimination != null) return irtDiscrimination!;
+    switch (difficulty) {
+      case 1:
+        return 1.15;
+      case 3:
+        return 1.50;
+      default:
+        return 1.30;
+    }
+  }
+
+  IqQuestion copyWith({
+    List<String>? options,
+    List<Map<String, dynamic>>? optionVisuals,
+    int? correctOptionIndex,
+  }) {
+    return IqQuestion(
+      id: id,
+      category: category,
+      questionText: questionText,
+      diagramType: diagramType,
+      diagramData: diagramData,
+      options: options ?? this.options,
+      optionVisuals: optionVisuals ?? this.optionVisuals,
+      correctOptionIndex: correctOptionIndex ?? this.correctOptionIndex,
+      explanation: explanation,
+      difficulty: difficulty,
+      irtDifficulty: irtDifficulty,
+      irtDiscrimination: irtDiscrimination,
+    );
+  }
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -185,12 +258,16 @@ class IqQuestion {
         'diagramType': diagramType.name,
         'diagramData': diagramData,
         'options': options,
+        'optionVisuals': optionVisuals,
         'correctOptionIndex': correctOptionIndex,
         'explanation': explanation,
         'difficulty': difficulty,
+        'irtDifficulty': irtDifficulty,
+        'irtDiscrimination': irtDiscrimination,
       };
 
   factory IqQuestion.fromJson(Map<String, dynamic> json) {
+    final rawOptVisuals = json['optionVisuals'] as List?;
     return IqQuestion(
       id: json['id'] as String,
       category: IqCategory.values.firstWhere(
@@ -204,9 +281,14 @@ class IqQuestion {
       ),
       diagramData: json['diagramData'] as Map<String, dynamic>?,
       options: List<String>.from(json['options'] as List),
+      optionVisuals: rawOptVisuals
+          ?.map((e) => Map<String, dynamic>.from(e as Map))
+          .toList(),
       correctOptionIndex: json['correctOptionIndex'] as int,
       explanation: json['explanation'] as String,
       difficulty: json['difficulty'] as int? ?? 2,
+      irtDifficulty: (json['irtDifficulty'] as num?)?.toDouble(),
+      irtDiscrimination: (json['irtDiscrimination'] as num?)?.toDouble(),
     );
   }
 }
@@ -293,6 +375,12 @@ class IqTestResult {
   final Map<String, bool> flaggedQuestions;
   final Map<String, double> categoryPercentages; // category.name -> 0.0 to 100.0
   final double speedAccuracyIndex; // 0.0 - 100.0
+  final int standardError; // Standard Error of Measurement (SEM) dalam poin IQ
+  final double personFitIndex; // Konsistensi pola jawaban (0.0 - 1.0)
+  final double thetaEstimate; // Estimasi kemampuan laten IRT (logit)
+  final double reliabilityIndex; // Reliabilitas internal model IRT (0.0 - 99.0 %)
+  final bool isAdaptiveCat; // Menandakan sesi menggunakan CAT adaptif
+  final List<String>? questionIds; // Urutan ID soal aktual untuk review riwayat akurat
 
   const IqTestResult({
     required this.id,
@@ -308,12 +396,21 @@ class IqTestResult {
     required this.flaggedQuestions,
     required this.categoryPercentages,
     this.speedAccuracyIndex = 75.0,
+    this.standardError = 5,
+    this.personFitIndex = 1.0,
+    this.thetaEstimate = 0.0,
+    this.reliabilityIndex = 88.0,
+    this.isAdaptiveCat = false,
+    this.questionIds,
   });
 
   IqClassification get classification => IqClassification.fromScore(iqScore);
 
   double get accuracyPercent =>
       totalQuestions > 0 ? (correctCount / totalQuestions) * 100 : 0.0;
+
+  int get confidenceLow => (iqScore - standardError).clamp(70, 150);
+  int get confidenceHigh => (iqScore + standardError).clamp(70, 150);
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -329,9 +426,18 @@ class IqTestResult {
         'flaggedQuestions': flaggedQuestions,
         'categoryPercentages': categoryPercentages,
         'speedAccuracyIndex': speedAccuracyIndex,
+        'standardError': standardError,
+        'personFitIndex': personFitIndex,
+        'thetaEstimate': thetaEstimate,
+        'reliabilityIndex': reliabilityIndex,
+        'isAdaptiveCat': isAdaptiveCat,
+        'questionIds': questionIds,
       };
 
   factory IqTestResult.fromJson(Map<String, dynamic> json) {
+    final sem = json['standardError'] as int? ?? 5;
+    final defaultReliability =
+        ((1.0 - (sem * sem) / 225.0) * 100.0).clamp(50.0, 99.0);
     return IqTestResult(
       id: json['id'] as String,
       completedAt: DateTime.parse(json['completedAt'] as String),
@@ -353,6 +459,13 @@ class IqTestResult {
         ),
       ),
       speedAccuracyIndex: (json['speedAccuracyIndex'] as num?)?.toDouble() ?? 75.0,
+      standardError: sem,
+      personFitIndex: (json['personFitIndex'] as num?)?.toDouble() ?? 1.0,
+      thetaEstimate: (json['thetaEstimate'] as num?)?.toDouble() ?? 0.0,
+      reliabilityIndex:
+          (json['reliabilityIndex'] as num?)?.toDouble() ?? defaultReliability,
+      isAdaptiveCat: json['isAdaptiveCat'] as bool? ?? false,
+      questionIds: (json['questionIds'] as List?)?.cast<String>(),
     );
   }
 }

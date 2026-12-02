@@ -21,13 +21,17 @@ class IqTestScreen extends StatefulWidget {
 
 class _IqTestScreenState extends State<IqTestScreen> {
   final IqService _iqService = IqService();
-  late final List<IqQuestion> _questions;
+  late final List<IqQuestion> _allPool;
+  final List<IqQuestion> _questions = [];
 
   int _currentIndex = 0;
   final Map<String, int> _userAnswers = {}; // questionId -> selectedOptionIndex
   final Map<String, bool> _flaggedQuestions = {}; // questionId -> isFlagged
+  final Map<String, int> _itemResponseTimesSec = {}; // questionId -> seconds spent
+  DateTime _questionEnteredAt = DateTime.now();
 
-  static const int _totalDurationSeconds = 25 * 60; // 25 Menit
+  static const int _targetQuestionCount = IqService.adaptiveTestLength;
+  static const int _totalDurationSeconds = 30 * 60; // 30 Menit
   int _secondsRemaining = _totalDurationSeconds;
   Timer? _timer;
   final DateTime _startTime = DateTime.now();
@@ -37,7 +41,16 @@ class _IqTestScreenState extends State<IqTestScreen> {
   @override
   void initState() {
     super.initState();
-    _questions = IqQuestionsData.getRandomizedTestSet(ageGroup: widget.ageGroup);
+    _allPool = IqQuestionsData.getAllQuestionsPool();
+    final firstQuestion = _iqService.selectNextAdaptiveQuestion(
+      pool: _allPool,
+      askedQuestions: _questions,
+      userAnswers: _userAnswers,
+    );
+    if (firstQuestion != null) {
+      _questions.add(firstQuestion);
+    }
+    _questionEnteredAt = DateTime.now();
     _startTimer();
   }
 
@@ -75,7 +88,7 @@ class _IqTestScreenState extends State<IqTestScreen> {
           ],
         ),
         content: const Text(
-          'Waktu 25 menit pengerjaan tes IQ telah berakhir. Jawaban Anda akan otomatis dikumpulkan dan dinilai.',
+          'Waktu 30 menit pengerjaan tes IQ telah berakhir. Jawaban Anda akan otomatis dikumpulkan dan dinilai.',
         ),
         actions: [
           ElevatedButton(
@@ -115,8 +128,21 @@ class _IqTestScreenState extends State<IqTestScreen> {
     });
   }
 
+  void _recordCurrentQuestionTime() {
+    if (_currentIndex >= 0 && _currentIndex < _questions.length) {
+      final q = _questions[_currentIndex];
+      final elapsed = DateTime.now().difference(_questionEnteredAt).inSeconds;
+      if (elapsed > 0) {
+        _itemResponseTimesSec[q.id] =
+            (_itemResponseTimesSec[q.id] ?? 0) + elapsed;
+      }
+    }
+    _questionEnteredAt = DateTime.now();
+  }
+
   void _goToQuestion(int index) {
     if (index >= 0 && index < _questions.length) {
+      _recordCurrentQuestionTime();
       setState(() {
         _currentIndex = index;
       });
@@ -131,9 +157,31 @@ class _IqTestScreenState extends State<IqTestScreen> {
   void _nextQuestion() {
     if (_currentIndex < _questions.length - 1) {
       _goToQuestion(_currentIndex + 1);
-    } else {
-      _confirmFinishTest();
+      return;
     }
+
+    if (_questions.length < _targetQuestionCount) {
+      _recordCurrentQuestionTime();
+      final nextQ = _iqService.selectNextAdaptiveQuestion(
+        pool: _allPool,
+        askedQuestions: _questions,
+        userAnswers: _userAnswers,
+      );
+      if (nextQ != null) {
+        setState(() {
+          _questions.add(nextQ);
+          _currentIndex = _questions.length - 1;
+        });
+        _scrollController.animateTo(
+          0,
+          duration: const Duration(milliseconds: 250),
+          curve: Curves.easeOut,
+        );
+        return;
+      }
+    }
+
+    _confirmFinishTest();
   }
 
   void _prevQuestion() {
@@ -315,6 +363,7 @@ class _IqTestScreenState extends State<IqTestScreen> {
 
   void _processSubmission() async {
     _timer?.cancel();
+    _recordCurrentQuestionTime();
     final durationSeconds = DateTime.now().difference(_startTime).inSeconds;
 
     final result = _iqService.calculateResult(
@@ -323,6 +372,8 @@ class _IqTestScreenState extends State<IqTestScreen> {
       flaggedQuestions: _flaggedQuestions,
       durationSeconds: durationSeconds,
       ageGroup: widget.ageGroup,
+      isAdaptiveCat: true,
+      itemResponseTimesSec: _itemResponseTimesSec,
     );
 
     // Simpan ke storage lokal
@@ -582,7 +633,7 @@ class _IqTestScreenState extends State<IqTestScreen> {
     final q = _questions[_currentIndex];
     final selectedOption = _userAnswers[q.id];
     final isFlagged = _flaggedQuestions[q.id] ?? false;
-    final progress = (_currentIndex + 1) / _questions.length;
+    final progress = (_currentIndex + 1) / _targetQuestionCount;
 
     return PopScope(
       canPop: false,
@@ -716,7 +767,7 @@ class _IqTestScreenState extends State<IqTestScreen> {
                                 ),
                               ),
                               Text(
-                                'Soal ${_currentIndex + 1} dari ${_questions.length}',
+                                'Soal ${_currentIndex + 1} dari $_targetQuestionCount',
                                 style: const TextStyle(
                                   fontSize: 13,
                                   fontWeight: FontWeight.w600,
@@ -831,19 +882,44 @@ class _IqTestScreenState extends State<IqTestScreen> {
                                       ),
                                       const SizedBox(width: 14),
                                       Expanded(
-                                        child: Text(
-                                          optionText,
-                                          style: TextStyle(
-                                            fontSize: 14,
-                                            height: 1.4,
-                                            fontWeight: isSelected
-                                                ? FontWeight.w600
-                                                : FontWeight.w500,
-                                            color: isSelected
-                                                ? const Color(0xFF312E81)
-                                                : const Color(0xFF1E293B),
-                                          ),
-                                        ),
+                                        child: q.optionVisuals != null &&
+                                                idx < q.optionVisuals!.length
+                                            ? Align(
+                                                alignment: Alignment.centerLeft,
+                                                child: Container(
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                    horizontal: 10,
+                                                    vertical: 6,
+                                                  ),
+                                                  decoration: BoxDecoration(
+                                                    color: Colors.white,
+                                                    borderRadius:
+                                                        BorderRadius.circular(10),
+                                                    border: Border.all(
+                                                      color: const Color(
+                                                          0xFFE2E8F0),
+                                                    ),
+                                                  ),
+                                                  child: IqOptionVisualWidget(
+                                                    spec: q.optionVisuals![idx],
+                                                    size: 52,
+                                                  ),
+                                                ),
+                                              )
+                                            : Text(
+                                                optionText,
+                                                style: TextStyle(
+                                                  fontSize: 14,
+                                                  height: 1.4,
+                                                  fontWeight: isSelected
+                                                      ? FontWeight.w600
+                                                      : FontWeight.w500,
+                                                  color: isSelected
+                                                      ? const Color(0xFF312E81)
+                                                      : const Color(0xFF1E293B),
+                                                ),
+                                              ),
                                       ),
                                       if (isSelected) ...[
                                         const Icon(
@@ -905,13 +981,13 @@ class _IqTestScreenState extends State<IqTestScreen> {
                         ElevatedButton.icon(
                           onPressed: _nextQuestion,
                           icon: Icon(
-                            _currentIndex == _questions.length - 1
+                            _currentIndex == _targetQuestionCount - 1
                                 ? Icons.check_circle_rounded
                                 : Icons.arrow_forward_rounded,
                             size: 18,
                           ),
                           label: Text(
-                            _currentIndex == _questions.length - 1
+                            _currentIndex == _targetQuestionCount - 1
                                 ? 'Selesaikan'
                                 : 'Berikutnya',
                           ),

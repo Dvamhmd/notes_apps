@@ -72,10 +72,15 @@ class IqResultScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final classification = result.classification;
     final dateStr = DateFormat('dd MMMM yyyy, HH:mm').format(result.completedAt);
+    final pool = IqQuestionsData.getAllQuestionsPool();
+    final poolById = {for (final q in pool) q.id: q};
     final effectiveQuestions = questions ??
-        IqQuestionsData.getAllQuestionsPool()
-            .where((q) => result.userAnswers.containsKey(q.id))
-            .toList();
+        (result.questionIds != null && result.questionIds!.isNotEmpty
+            ? result.questionIds!
+                .map((id) => poolById[id])
+                .whereType<IqQuestion>()
+                .toList()
+            : pool.where((q) => result.userAnswers.containsKey(q.id)).toList());
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
@@ -294,20 +299,42 @@ class IqResultScreen extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 8),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-            decoration: BoxDecoration(
-              color: Colors.black.withValues(alpha: 0.15),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Text(
-              'Persentil: ${classification.percentileText}',
-              style: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w500,
-                color: Color(0xFFF1F5F9),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  'Persentil: ${classification.percentileText}',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    color: Color(0xFFF1F5F9),
+                  ),
+                ),
               ),
-            ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  'Rentang SEM: ${result.confidenceLow}–${result.confidenceHigh} (±${result.standardError})',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFFF1F5F9),
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -583,6 +610,50 @@ class IqResultScreen extends StatelessWidget {
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF8FAFC),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFFE2E8F0)),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      result.personFitIndex >= 0.70
+                          ? Icons.verified_rounded
+                          : Icons.warning_amber_rounded,
+                      size: 16,
+                      color: result.personFitIndex >= 0.70
+                          ? const Color(0xFF059669)
+                          : const Color(0xFFD97706),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      'Konsistensi Pola (Person-Fit): ${(result.personFitIndex * 100).round()}%',
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF334155),
+                      ),
+                    ),
+                  ],
+                ),
+                Text(
+                  'Reliabilitas ${result.reliabilityIndex.toStringAsFixed(0)}% • θ = ${result.thetaEstimate >= 0 ? '+' : ''}${result.thetaEstimate.toStringAsFixed(2)}',
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF4F46E5),
+                  ),
+                ),
+              ],
+            ),
           ),
         ],
       ),
