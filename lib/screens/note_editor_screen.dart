@@ -9,6 +9,7 @@ import '../models/note_model.dart';
 import '../services/link_service.dart';
 import '../services/rich_clipboard_service.dart';
 import '../services/smart_quill_controller.dart';
+import '../utils/note_utils.dart';
 import '../widgets/custom_selection_controls.dart';
 import '../widgets/custom_toolbar.dart';
 import '../widgets/divider_embed_builder.dart';
@@ -21,6 +22,7 @@ class NoteEditorScreen extends StatefulWidget {
   final Function(NoteModel) onSave;
   final Function(String) onDelete;
   final Function(FolderModel) onFolderCreated;
+  final bool isNewNote;
 
   const NoteEditorScreen({
     super.key,
@@ -29,6 +31,7 @@ class NoteEditorScreen extends StatefulWidget {
     required this.onSave,
     required this.onDelete,
     required this.onFolderCreated,
+    this.isNewNote = false,
   });
 
   @override
@@ -115,6 +118,14 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
 
     _titleController.addListener(_scheduleAutoSave);
     _quillController.addListener(_scheduleAutoSave);
+
+    if (widget.isNewNote) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_isSearchMode) {
+          _editorFocusNode.requestFocus();
+        }
+      });
+    }
   }
 
   void _initQuill() {
@@ -303,7 +314,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     );
     final plainText = _quillController.document.toPlainText().trim();
     final title = _titleController.text.trim().isEmpty
-        ? 'Tanpa Judul'
+        ? NoteUtils.formatDefaultTitle(widget.note.createdAt)
         : _titleController.text.trim();
 
     final updatedNote = widget.note.copyWith(
@@ -830,7 +841,11 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                           actions: <Type, Action<Intent>>{
                             CopySelectionTextIntent: CallbackAction<CopySelectionTextIntent>(
                               onInvoke: (intent) {
-                                RichClipboardService.copySelection(_quillController);
+                                if (intent.collapseSelection) {
+                                  RichClipboardService.cutSelection(_quillController);
+                                } else {
+                                  RichClipboardService.copySelection(_quillController);
+                                }
                                 return null;
                               },
                             ),
@@ -895,9 +910,9 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                                     ContextMenuButtonItem(
                                       type: ContextMenuButtonType.cut,
                                       label: 'Potong',
-                                      onPressed: () {
-                                        RichClipboardService.cutSelection(_quillController);
+                                      onPressed: () async {
                                         rawEditorState.hideToolbar();
+                                        await RichClipboardService.cutSelection(_quillController);
                                       },
                                     ),
                                   );
@@ -905,9 +920,9 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                                     ContextMenuButtonItem(
                                       type: ContextMenuButtonType.copy,
                                       label: 'Salin',
-                                      onPressed: () {
-                                        RichClipboardService.copySelection(_quillController);
+                                      onPressed: () async {
                                         rawEditorState.hideToolbar();
+                                        await RichClipboardService.copySelection(_quillController);
                                       },
                                     ),
                                   );
@@ -918,8 +933,8 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                                     type: ContextMenuButtonType.paste,
                                     label: 'Tempel',
                                     onPressed: () async {
-                                      await RichClipboardService.paste(_quillController);
                                       rawEditorState.hideToolbar();
+                                      await RichClipboardService.paste(_quillController);
                                     },
                                   ),
                                 );
@@ -944,9 +959,11 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                                   }
                                 }
 
-                                return AdaptiveTextSelectionToolbar.buttonItems(
-                                  anchors: rawEditorState.contextMenuAnchors,
-                                  buttonItems: items,
+                                return TextFieldTapRegion(
+                                  child: AdaptiveTextSelectionToolbar.buttonItems(
+                                    anchors: rawEditorState.contextMenuAnchors,
+                                    buttonItems: items,
+                                  ),
                                 );
                               },
                               scrollable: true,

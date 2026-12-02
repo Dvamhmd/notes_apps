@@ -1,16 +1,15 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:uuid/uuid.dart';
 import '../models/folder_model.dart';
 import '../models/note_model.dart';
 import '../models/search_filter_model.dart';
 import '../models/sort_option.dart';
 import '../services/storage_service.dart';
 import '../utils/folder_utils.dart';
+import '../utils/note_utils.dart';
 import '../widgets/custom_selection_controls.dart';
 import '../widgets/create_folder_dialog.dart';
-import '../widgets/create_note_dialog.dart';
 import '../widgets/move_note_dialog.dart';
 import '../widgets/note_card.dart';
 import '../widgets/password_dialog.dart';
@@ -41,6 +40,7 @@ class _HomeScreenState extends State<HomeScreen> {
   List<NoteModel> _allNotes = [];
   List<FolderModel> _folders = [];
   bool _isLoading = true;
+  bool _isCreatingNote = false;
 
   String _searchQuery = '';
   late String? _currentFolderId; // null = Root / Beranda
@@ -435,39 +435,15 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _onAddNotePressed() async {
-    final result = await showDialog<Map<String, dynamic>>(
-      context: context,
-      builder: (ctx) => CreateNoteDialog(
-        folders: _folders,
-        initialFolderId: _currentFolderId,
-      ),
-    );
-
-    if (result != null && mounted) {
-      final title = result['title'] as String;
-      final folderId = result['folderId'] as String?;
-
-      final newNote = NoteModel(
-        id: const Uuid().v4(),
-        title: title,
-        contentJson: r'[{"insert":"\n"}]',
-        plainText: '',
-        folderId: folderId,
-        createdAt: DateTime.now(),
-        updatedAt: DateTime.now(),
-      );
-
+    if (_isCreatingNote) return;
+    _isCreatingNote = true;
+    try {
+      final newNote = NoteUtils.createNewNote(folderId: _currentFolderId);
       await _storageService.saveOrUpdateNote(newNote);
-      await _loadData();
-
-      if (mounted) {
-        final noteTitle = newNote.title.isEmpty ? 'Catatan baru' : 'Catatan "${newNote.title}"';
-        _showToast(
-          '$noteTitle berhasil dibuat',
-          icon: Icons.check_circle_outline_rounded,
-          iconColor: const Color(0xFF10B981),
-        );
-      }
+      if (!mounted) return;
+      _openNoteEditorDirect(newNote, isNewNote: true);
+    } finally {
+      _isCreatingNote = false;
     }
   }
 
@@ -537,14 +513,17 @@ class _HomeScreenState extends State<HomeScreen> {
     _openNoteEditorDirect(activeNote);
   }
 
-  void _openNoteEditorDirect(NoteModel note) {
-    _storageService.recordNoteAccess(note.id);
+  void _openNoteEditorDirect(NoteModel note, {bool isNewNote = false}) {
+    if (!isNewNote) {
+      _storageService.recordNoteAccess(note.id);
+    }
     Navigator.of(context).push(
       PageRouteBuilder(
         pageBuilder: (ctx, animation, secondaryAnimation) => RepaintBoundary(
           child: NoteEditorScreen(
             note: note,
             folders: _folders,
+            isNewNote: isNewNote,
             onSave: (updated) async {
               await _storageService.saveOrUpdateNote(updated);
               _loadData();

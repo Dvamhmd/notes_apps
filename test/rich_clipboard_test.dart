@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_quill/quill_delta.dart';
@@ -166,6 +166,80 @@ void main() {
       expect(op.attributes?['bold'], isTrue);
       expect(op.attributes?['color'], equals('#22C55E'));
       expect(op.attributes?['size'], equals('24'));
+    });
+
+    test('IME / Gboard plain-text paste preserves copied color, size, and style', () async {
+      RichClipboardService.clearCache();
+      final doc = Document()
+        ..insert(0, 'Styled Sample')
+        ..format(0, 13, Attribute.bold)
+        ..format(0, 13, Attribute.italic)
+        ..format(0, 13, const ColorAttribute('#EF4444'))
+        ..format(0, 13, Attribute.clone(Attribute.size, '24'));
+
+      final source = SmartQuillController(
+        document: doc,
+        selection: const TextSelection(baseOffset: 0, extentOffset: 13),
+      );
+      await RichClipboardService.copySelection(source);
+
+      final target = SmartQuillController(
+        document: Document()..insert(0, 'Prefix '),
+        selection: const TextSelection.collapsed(offset: 7),
+      );
+
+      // Simulate Android IME commitText inserting plain string at cursor
+      target.replaceText(
+        7,
+        0,
+        'Styled Sample',
+        const TextSelection.collapsed(offset: 20),
+      );
+
+      final ops = target.document.toDelta().toList();
+      final pastedOp = ops.firstWhere((o) => o.data == 'Styled Sample');
+      expect(pastedOp.attributes?['bold'], isTrue);
+      expect(pastedOp.attributes?['italic'], isTrue);
+      expect(pastedOp.attributes?['color'], equals('#EF4444'));
+      expect(pastedOp.attributes?['size'], equals('24'));
+      expect(target.selection.baseOffset, equals(20));
+    });
+
+    test('SmartQuillController clipboardSelection/clipboardPaste and native HTML fallback preserve formatting', () async {
+      RichClipboardService.clearCache();
+
+      const channel = MethodChannel('com.example.notes_app/clipboard');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'getClipboardData') {
+          return <String, dynamic>{
+            'plainText': 'Android Rich',
+            'htmlText':
+                '<p><span style="color:#FF3B82F6;font-size:22sp;font-weight:600;">Android Rich</span></p>',
+            'hasHtml': true,
+          };
+        }
+        return true;
+      });
+      addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null);
+      });
+
+      final target = SmartQuillController(
+        document: Document(),
+        selection: const TextSelection.collapsed(offset: 0),
+      );
+
+      final pasted = await target.clipboardPaste();
+      expect(pasted, isTrue);
+
+      final ops = target.document.toDelta().toList();
+      final op = ops.firstWhere((o) => o.data == 'Android Rich');
+      expect(op.attributes?['color'], equals('#3B82F6'));
+      expect(op.attributes?['size'], equals('22'));
+      expect(op.attributes?['bold'], isTrue);
+      expect(target.selection.baseOffset, equals(12));
     });
   });
 }

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_quill/quill_delta.dart';
 import 'html_delta_converter.dart';
+import 'link_service.dart';
 
 /// Service that preserves rich text formatting (bold, italic, underline, strike, color,
 /// background highlight, font size, headings, lists, alignment, links, line height, dividers)
@@ -13,7 +14,12 @@ class RichClipboardService {
 
   static Delta? _cachedRichDelta;
   static String? _cachedPlainText;
+  static Future<void>? _pendingCopyFuture;
+  static bool _isApplyingRichPaste = false;
   static QuillController? activeController;
+
+  /// Whether [insertDeltaAt] is currently composing a rich paste into a controller.
+  static bool get isApplyingRichPaste => _isApplyingRichPaste;
 
   /// Returns the current cached rich delta if available
   static Delta? get cachedRichDelta => _cachedRichDelta;
@@ -34,6 +40,7 @@ class RichClipboardService {
   static void clearCache() {
     _cachedRichDelta = null;
     _cachedPlainText = null;
+    _pendingCopyFuture = null;
   }
 
   /// Copies the currently selected text along with all its rich text attributes.
@@ -55,6 +62,18 @@ class RichClipboardService {
     _cachedRichDelta = deltaSlice;
     _cachedPlainText = plainText;
 
+    final writeFuture = _writeNativeClipboard(plainText, htmlText);
+    _pendingCopyFuture = writeFuture;
+    try {
+      await writeFuture;
+    } finally {
+      if (identical(_pendingCopyFuture, writeFuture)) {
+        _pendingCopyFuture = null;
+      }
+    }
+  }
+
+  static Future<void> _writeNativeClipboard(String plainText, String htmlText) async {
     // 1. Write rich HTML and plain text to Android Native Clipboard
     bool nativeSuccess = false;
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
@@ -77,7 +96,6 @@ class RichClipboardService {
 
   /// Cuts the currently selected text and copies its rich text attributes to clipboard.
   static Future<void> cutSelection(QuillController controller) async {
-    await copySelection(controller);
     final selection = controller.selection;
     if (selection.isCollapsed) return;
 
@@ -87,6 +105,8 @@ class RichClipboardService {
     final length = end - start;
     if (length <= 0) return;
 
+    await copySelection(controller);
+
     controller.replaceText(
       start,
       length,
@@ -95,10 +115,70 @@ class RichClipboardService {
     );
   }
 
-  /// Pastes clipboard content. If rich formatting is available (either from native Android
-  /// HTML clipboard, Gboard, external apps, or internal cache), it converts and inserts
-  /// preserving all rich formatting (size, color, align, bold, list, header, etc.).
-  static Future<bool> paste(QuillController controller) async {
+  /// Synchronously returns cached rich [Delta] if [plainText] is a multi-character
+  /// paste matching the last in-app copy (used when Android keyboards commit text directly).
+  static Delta? matchCachedDeltaForPlainText(String plainText) {
+    if (_cachedRichDelta == null || _cachedPlainText == null) return null;
+    if (plainText.length < 2 && !plainText.contains('\n')) return null;
+
+    final normInput = plainText.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+    final normCached = _cachedPlainText!.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+    if (normInput == normCached) {
+      return _cachedRichDelta;
+    }
+    return null;
+  }
+
+  /// Checks Android's native clipboard asynchronously after an IME plain-text paste
+  /// (e.g. Gboard or Samsung Keyboard clipboard strip) and upgrades the pasted range
+  /// with rich formatting if the system clipboard holds matching HTML.
+  static Future<void> upgradePlainPasteIfRichHtml(
+    QuillController controller,
+    int startIndex,
+    String insertedText, {
+    bool Function()? isDisposed,
+  }) async {
+    if (insertedText.length < 2 && !insertedText.contains('\n')) return;
+    if (_pendingCopyFuture != null) {
+      try {
+        await _pendingCopyFuture;
+      } catch (_) {}
+    }
+    if (isDisposed?.call() == true) return;
+
+    final clip = await _readClipboard();
+    if (isDisposed?.call() == true) return;
+
+    final normInserted = insertedText.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+    final normClip = clip.plainText?.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+
+    Delta? richDelta;
+    if (_cachedRichDelta != null &&
+        _cachedPlainText != null &&
+        _cachedPlainText!.replaceAll('\r\n', '\n').replaceAll('\r', '\n') == normInserted &&
+        (normClip == null || normClip == normInserted)) {
+      richDelta = _cachedRichDelta;
+    } else if (clip.hasHtml &&
+        clip.htmlText != null &&
+        normClip != null &&
+        normClip == normInserted) {
+      final parsed = HtmlDeltaConverter.htmlToDelta(clip.htmlText!);
+      if (parsed.isNotEmpty) {
+        richDelta = parsed;
+      }
+    }
+
+    if (richDelta == null || richDelta.isEmpty) return;
+
+    final docLen = controller.document.length;
+    if (startIndex < 0 || startIndex + insertedText.length >= docLen) return;
+    final currentSlice = controller.document.getPlainText(startIndex, insertedText.length);
+    if (currentSlice != insertedText) return;
+
+    insertDeltaAt(controller, startIndex, insertedText.length, richDelta);
+  }
+
+  static Future<({String? plainText, String? htmlText, bool hasHtml})> _readClipboard() async {
     String? nativePlainText;
     String? nativeHtmlText;
     bool hasNativeHtml = false;
@@ -110,7 +190,9 @@ class RichClipboardService {
         if (res != null) {
           nativePlainText = res['plainText']?.toString();
           nativeHtmlText = res['htmlText']?.toString();
-          hasNativeHtml = res['hasHtml'] == true && nativeHtmlText != null && nativeHtmlText.trim().isNotEmpty;
+          hasNativeHtml = res['hasHtml'] == true &&
+              nativeHtmlText != null &&
+              nativeHtmlText.trim().isNotEmpty;
         }
       } catch (_) {}
     }
@@ -119,9 +201,35 @@ class RichClipboardService {
     if (nativePlainText == null || nativePlainText.isEmpty) {
       try {
         final clipboardData = await Clipboard.getData(Clipboard.kTextPlain);
-        nativePlainText = clipboardData?.text;
+        if (clipboardData?.text != null && clipboardData!.text!.isNotEmpty) {
+          nativePlainText = clipboardData.text;
+        } else if (nativePlainText != null && nativePlainText.isEmpty && !hasNativeHtml) {
+          nativePlainText = null;
+        }
       } catch (_) {}
     }
+
+    return (
+      plainText: nativePlainText,
+      htmlText: nativeHtmlText,
+      hasHtml: hasNativeHtml,
+    );
+  }
+
+  /// Pastes clipboard content. If rich formatting is available (either from native Android
+  /// HTML clipboard, Gboard, external apps, or internal cache), it converts and inserts
+  /// preserving all rich formatting (size, color, align, bold, list, header, etc.).
+  static Future<bool> paste(QuillController controller) async {
+    if (_pendingCopyFuture != null) {
+      try {
+        await _pendingCopyFuture;
+      } catch (_) {}
+    }
+
+    final clip = await _readClipboard();
+    final nativePlainText = clip.plainText;
+    final nativeHtmlText = clip.htmlText;
+    final hasNativeHtml = clip.hasHtml;
 
     final selection = controller.selection;
     final docLength = controller.document.length;
@@ -221,13 +329,18 @@ class RichClipboardService {
         // If it's a single trailing newline with no block attributes, strip it to prevent unwanted empty paragraph
         if (str == '\n' && (op.attributes == null || op.attributes!.isEmpty)) {
           continue;
-        } else if (str.endsWith('\n') && (op.attributes == null || op.attributes!.isEmpty) && ops.length == 1) {
-          cleanOps.add(Operation.insert(str.substring(0, str.length - 1), op.attributes));
+        } else if (str.endsWith('\n') && (op.attributes == null || op.attributes!.isEmpty)) {
+          final trimmedStr = str.substring(0, str.length - 1);
+          if (trimmedStr.isNotEmpty) {
+            cleanOps.add(Operation.insert(trimmedStr, op.attributes));
+          }
           continue;
         }
       }
       cleanOps.add(op);
     }
+
+    if (cleanOps.isEmpty && replaceLength == 0) return;
 
     int totalInsertedLength = 0;
     for (final op in cleanOps) {
@@ -249,11 +362,24 @@ class RichClipboardService {
       changeDelta.push(op);
     }
 
-    final newSelection = TextSelection.collapsed(offset: start + totalInsertedLength);
-    controller.compose(
-      changeDelta,
-      newSelection,
-      ChangeSource.local,
-    );
+    final targetCursor = start + totalInsertedLength;
+    final newSelection = TextSelection.collapsed(offset: targetCursor);
+
+    _isApplyingRichPaste = true;
+    try {
+      controller.compose(
+        changeDelta,
+        newSelection,
+        ChangeSource.local,
+      );
+      LinkService.autoFormatLinks(controller.document);
+      final maxOffset = controller.document.length > 0 ? controller.document.length - 1 : 0;
+      controller.updateSelection(
+        TextSelection.collapsed(offset: targetCursor.clamp(0, maxOffset)),
+        ChangeSource.local,
+      );
+    } finally {
+      _isApplyingRichPaste = false;
+    }
   }
 }

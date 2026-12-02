@@ -1,7 +1,9 @@
 // ignore_for_file: experimental_member_use
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_quill/flutter_quill.dart';
 import 'link_service.dart';
+import 'rich_clipboard_service.dart';
 
 /// Smart QuillController that preserves formatting across lines and spaces
 /// and automatically detects URLs to make them clickable.
@@ -23,6 +25,35 @@ class SmartQuillController extends QuillController {
   }
 
   final Map<String, Attribute> _lastActiveInlineMap = <String, Attribute>{};
+  bool _disposed = false;
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+
+  @override
+  bool clipboardSelection(bool copy) {
+    if (selection.isCollapsed) return false;
+    if (copy) {
+      RichClipboardService.copySelection(this);
+    } else {
+      if (readOnly) return false;
+      RichClipboardService.cutSelection(this);
+    }
+    return true;
+  }
+
+  @override
+  Future<bool> clipboardPaste({void Function()? updateEditor}) async {
+    if (readOnly || !selection.isValid) return true;
+    final pasted = await RichClipboardService.paste(this);
+    if (pasted) {
+      updateEditor?.call();
+    }
+    return pasted;
+  }
 
   @override
   void formatSelection(Attribute? attribute, {bool shouldNotifyListeners = true}) {
@@ -45,6 +76,18 @@ class SmartQuillController extends QuillController {
     bool ignoreFocus = false,
     bool shouldNotifyListeners = true,
   }) {
+    // Intercept plain-text pastes coming from Android IME/keyboard clipboard chips
+    // (e.g. Gboard / Samsung Keyboard) and preserve rich formatting when matched.
+    if (!RichClipboardService.isApplyingRichPaste &&
+        data is String &&
+        data.isNotEmpty) {
+      final cachedDelta = RichClipboardService.matchCachedDeltaForPlainText(data);
+      if (cachedDelta != null) {
+        RichClipboardService.insertDeltaAt(this, index, len, cachedDelta);
+        return;
+      }
+    }
+
     Map<String, Attribute>? deletedInlineMap;
     bool isDeletionAtBoundary = false;
 
@@ -82,6 +125,17 @@ class SmartQuillController extends QuillController {
     // Auto-detect links if text was inserted or changed
     if (data is String && data.isNotEmpty) {
       LinkService.autoFormatLinks(document);
+      if (!RichClipboardService.isApplyingRichPaste &&
+          !kIsWeb &&
+          defaultTargetPlatform == TargetPlatform.android &&
+          (data.length >= 2 || data.contains('\n'))) {
+        RichClipboardService.upgradePlainPasteIfRichHtml(
+          this,
+          index,
+          data,
+          isDisposed: () => _disposed,
+        );
+      }
     }
 
     // If text was inserted, update _lastActiveInlineMap from current selection style

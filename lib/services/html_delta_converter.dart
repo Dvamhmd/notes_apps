@@ -216,7 +216,9 @@ class _HtmlToDeltaParser {
 
     for (final token in tokens) {
       if (token.isText) {
-        final text = _decodeHtmlEntities(token.text);
+        final text = _decodeHtmlEntities(token.text)
+            .replaceAll('\r\n', '\n')
+            .replaceAll('\r', '\n');
         if (text.isNotEmpty) {
           final activeInline = inlineStack.last;
           final attrs = activeInline.toAttributes();
@@ -249,6 +251,9 @@ class _HtmlToDeltaParser {
       } else if (token.isLineBreak) {
         _closeLine(blockStack.last);
       } else if (token.isStartTag) {
+        if (token.isSelfClosing) {
+          continue;
+        }
         final tag = token.tagName.toLowerCase();
         
         // Inline formatting tags
@@ -382,6 +387,12 @@ class _HtmlToDeltaParser {
 
     if (tag == 'ul') b = b.copyWith(list: 'bullet');
     if (tag == 'ol') b = b.copyWith(list: 'ordered');
+    if (tag == 'li') {
+      final dataList = attrs['data-list']?.toLowerCase();
+      if (dataList == 'checked' || dataList == 'unchecked' || dataList == 'bullet' || dataList == 'ordered') {
+        b = b.copyWith(list: dataList);
+      }
+    }
 
     final alignAttr = attrs['align'];
     if (alignAttr != null && alignAttr.isNotEmpty) {
@@ -420,9 +431,13 @@ class _HtmlToDeltaParser {
     // Bold
     final fontWeight = cssMap['font-weight']?.toLowerCase();
     if (fontWeight != null) {
-      if (fontWeight == 'bold' || fontWeight == 'bolder' || fontWeight == '700' || fontWeight == '800' || fontWeight == '900') {
+      final numericWeight = int.tryParse(fontWeight);
+      if (fontWeight == 'bold' ||
+          fontWeight == 'bolder' ||
+          (numericWeight != null && numericWeight >= 600)) {
         s = s.copyWith(bold: true);
-      } else if (fontWeight == 'normal' || fontWeight == '400') {
+      } else if (fontWeight == 'normal' ||
+          (numericWeight != null && numericWeight < 600)) {
         s = s.copyWith(bold: false);
       }
     }
@@ -510,7 +525,10 @@ class _HtmlToDeltaParser {
         return '#${hex.toUpperCase()}';
       }
       if (hex.length == 8) {
-        // #RRGGBBAA or #AARRGGBB -> return #RRGGBB
+        // #AARRGGBB (Android/Flutter) vs #RRGGBBAA (CSS) -> return #RRGGBB
+        if (hex.startsWith('ff') && !hex.endsWith('ff')) {
+          return '#${hex.substring(2, 8).toUpperCase()}';
+        }
         return '#${hex.substring(0, 6).toUpperCase()}';
       }
     }
@@ -566,8 +584,13 @@ class _HtmlToDeltaParser {
     if (str == 'large' || str == 'x-large') return 'large';
     if (str == 'xx-large' || str == 'xxx-large' || str == 'huge') return 'huge';
 
-    // Numeric pt/px/em
-    if (str.endsWith('px') || str.endsWith('pt') || str.endsWith('em') || str.endsWith('rem')) {
+    // Numeric pt/px/sp/dp/em/rem
+    if (str.endsWith('px') ||
+        str.endsWith('pt') ||
+        str.endsWith('sp') ||
+        str.endsWith('dp') ||
+        str.endsWith('em') ||
+        str.endsWith('rem')) {
       final numVal = double.tryParse(str.replaceAll(RegExp(r'[^\d.]'), ''));
       if (numVal != null) {
         if (str.endsWith('em') || str.endsWith('rem')) {
@@ -618,8 +641,13 @@ class _HtmlToDeltaParser {
         } else if (isClosing) {
           tokens.add(_HtmlToken.endTag(t));
         } else {
-          final attrs = _parseAttributes(attrString ?? '');
-          tokens.add(_HtmlToken.startTag(t, attrs));
+          final rawAttrs = attrString ?? '';
+          final isSelfClosing = rawAttrs.trimRight().endsWith('/');
+          final cleanedAttrs = isSelfClosing
+              ? rawAttrs.trimRight().substring(0, rawAttrs.trimRight().length - 1)
+              : rawAttrs;
+          final attrs = _parseAttributes(cleanedAttrs);
+          tokens.add(_HtmlToken.startTag(t, attrs, isSelfClosing: isSelfClosing));
         }
       }
     }
@@ -646,6 +674,7 @@ class _HtmlToken {
   final bool isEndTag;
   final bool isLineBreak;
   final bool isDivider;
+  final bool isSelfClosing;
   final String text;
   final String tagName;
   final Map<String, String> attributes;
@@ -656,13 +685,15 @@ class _HtmlToken {
     this.isEndTag = false,
     this.isLineBreak = false,
     this.isDivider = false,
+    this.isSelfClosing = false,
     this.text = '',
     this.tagName = '',
     this.attributes = const {},
   });
 
   factory _HtmlToken.text(String text) => _HtmlToken._(isText: true, text: text);
-  factory _HtmlToken.startTag(String tag, Map<String, String> attrs) => _HtmlToken._(isStartTag: true, tagName: tag, attributes: attrs);
+  factory _HtmlToken.startTag(String tag, Map<String, String> attrs, {bool isSelfClosing = false}) =>
+      _HtmlToken._(isStartTag: true, tagName: tag, attributes: attrs, isSelfClosing: isSelfClosing);
   factory _HtmlToken.endTag(String tag) => _HtmlToken._(isEndTag: true, tagName: tag);
   factory _HtmlToken.lineBreak() => const _HtmlToken._(isLineBreak: true);
   factory _HtmlToken.divider(Map<String, String> attrs) => _HtmlToken._(isDivider: true, attributes: attrs);
@@ -785,8 +816,11 @@ class _DeltaToHtmlConverter {
     }
 
     final styleAttr = styles.isNotEmpty ? ' style="${styles.join(';')}"' : '';
+    final listDataAttr = (listVal == 'checked' || listVal == 'unchecked')
+        ? ' data-list="$listVal"'
+        : '';
 
-    buffer.write('<$tag$styleAttr>');
+    buffer.write('<$tag$listDataAttr$styleAttr>');
 
     if (inlines.isEmpty) {
       buffer.write('<br/>');

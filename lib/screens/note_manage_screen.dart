@@ -1,12 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:uuid/uuid.dart';
 import '../models/folder_model.dart';
 import '../models/note_model.dart';
 import '../models/sort_option.dart';
 import '../services/storage_service.dart';
 import '../utils/folder_utils.dart';
-import '../widgets/create_note_dialog.dart';
+import '../utils/note_utils.dart';
 import '../widgets/move_note_dialog.dart';
 import '../widgets/note_card.dart';
 import '../widgets/password_dialog.dart';
@@ -42,6 +41,7 @@ class _NoteManageScreenState extends State<NoteManageScreen> {
   String _searchQuery = '';
   final TextEditingController _searchController = TextEditingController();
   SortOption _sortOption = SortOption.lastAccessed;
+  bool _isCreatingNote = false;
 
   @override
   void initState() {
@@ -245,8 +245,16 @@ class _NoteManageScreenState extends State<NoteManageScreen> {
       if (!unlocked || !mounted) return;
     }
     activeNote = _getNoteById(note.id) ?? activeNote;
+    await _pushNoteEditor(activeNote);
+  }
 
-    _storageService.recordNoteAccess(activeNote.id);
+  Future<void> _pushNoteEditor(
+    NoteModel activeNote, {
+    bool isNewNote = false,
+  }) async {
+    if (!isNewNote) {
+      _storageService.recordNoteAccess(activeNote.id);
+    }
     if (!mounted) return;
     await Navigator.of(context).push(
       PageRouteBuilder(
@@ -254,6 +262,7 @@ class _NoteManageScreenState extends State<NoteManageScreen> {
           child: NoteEditorScreen(
             note: activeNote,
             folders: _folders,
+            isNewNote: isNewNote,
             onSave: (updated) async {
               await _storageService.saveOrUpdateNote(updated);
               widget.onNoteSaved?.call(updated);
@@ -293,44 +302,22 @@ class _NoteManageScreenState extends State<NoteManageScreen> {
         reverseTransitionDuration: const Duration(milliseconds: 180),
       ),
     );
-    _loadData();
+    await _loadData();
   }
 
   Future<void> _createNewNote() async {
-    final result = await showDialog<Map<String, dynamic>>(
-      context: context,
-      builder: (ctx) => CreateNoteDialog(
-        folders: _folders,
-        initialFolderId: widget.initialFolderId,
-      ),
-    );
-
-    if (result != null && mounted) {
-      final title = result['title'] as String;
-      final folderId = result['folderId'] as String?;
-
-      final newNote = NoteModel(
-        id: const Uuid().v4(),
-        title: title,
-        contentJson: r'[{"insert":"\n"}]',
-        plainText: '',
-        folderId: folderId,
-        createdAt: DateTime.now(),
-        updatedAt: DateTime.now(),
+    if (_isCreatingNote) return;
+    _isCreatingNote = true;
+    try {
+      final newNote = NoteUtils.createNewNote(
+        folderId: widget.initialFolderId,
       );
-
       await _storageService.saveOrUpdateNote(newNote);
       widget.onNoteSaved?.call(newNote);
-      await _loadData();
-
-      if (mounted) {
-        final noteTitle = newNote.title.isEmpty ? 'Catatan baru' : 'Catatan "${newNote.title}"';
-        _showToast(
-          '$noteTitle berhasil dibuat',
-          icon: Icons.check_circle_outline_rounded,
-          iconColor: const Color(0xFF10B981),
-        );
-      }
+      if (!mounted) return;
+      await _pushNoteEditor(newNote, isNewNote: true);
+    } finally {
+      _isCreatingNote = false;
     }
   }
 
