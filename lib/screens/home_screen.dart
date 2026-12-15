@@ -56,6 +56,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Object? _draggedItem;
   final ValueNotifier<String?> _activeHoveredFolderId = ValueNotifier<String?>(null);
+  final ValueNotifier<String?> _draggingNoteId = ValueNotifier<String?>(null);
   final Map<String, GlobalKey> _targetKeys = {};
 
   int get _totalSelectedCount => _selectedNoteIds.length + _selectedFolderIds.length;
@@ -156,6 +157,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _searchController.dispose();
     _breadcrumbScrollController.dispose();
     _activeHoveredFolderId.dispose();
+    _draggingNoteId.dispose();
     super.dispose();
   }
 
@@ -3382,7 +3384,7 @@ class _HomeScreenState extends State<HomeScreen> {
         angle: -0.03,
         child: Container(
           width: 250,
-          height: 56,
+          constraints: const BoxConstraints(minHeight: 56),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           decoration: BoxDecoration(
             color: Colors.white,
@@ -3436,6 +3438,8 @@ class _HomeScreenState extends State<HomeScreen> {
                     const SizedBox(height: 2),
                     const Text(
                       'Geser ke folder target...',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 11,
                         color: Color(0xFF4F46E5),
@@ -3449,6 +3453,87 @@ class _HomeScreenState extends State<HomeScreen> {
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  /// Drag handle in the top-right corner of a note card so scrolling the card body never triggers drag.
+  Widget _buildNoteDragHandle(NoteModel note) {
+    return Tooltip(
+      message: 'Geser untuk memindahkan catatan',
+      child: Draggable<Object>(
+        data: note,
+        dragAnchorStrategy: (draggable, context, point) => const Offset(125, 28),
+        feedback: _buildNoteDragFeedback(note),
+        onDragStarted: () {
+          HapticFeedback.selectionClick();
+          _draggedItem = note;
+          _draggingNoteId.value = note.id;
+        },
+        onDragUpdate: (details) {
+          _onDragUpdatePosition(details.globalPosition, isNote: true);
+        },
+        onDragEnd: (details) {
+          _draggingNoteId.value = null;
+          _handleDropOnEnd();
+        },
+        onDraggableCanceled: (velocity, offset) {
+          _draggingNoteId.value = null;
+          _handleDropOnEnd();
+        },
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () {},
+          child: MouseRegion(
+            cursor: SystemMouseCursors.grab,
+            child: Container(
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF1F5F9),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: const Color(0xFFE2E8F0),
+                  width: 1,
+                ),
+              ),
+              child: const Icon(
+                Icons.pan_tool_rounded,
+                size: 15,
+                color: Color(0xFF64748B),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDraggableNoteCard({
+    required NoteModel note,
+    required FolderModel? folder,
+    required bool isFolderLocked,
+    String? folderPath,
+  }) {
+    return ValueListenableBuilder<String?>(
+      valueListenable: _draggingNoteId,
+      builder: (context, draggingId, child) {
+        return Opacity(
+          opacity: draggingId == note.id ? 0.35 : 1.0,
+          child: child,
+        );
+      },
+      child: NoteCard(
+        note: note,
+        folder: folder,
+        folderPath: folderPath,
+        searchQuery: _searchQuery,
+        isFolderLocked: isFolderLocked,
+        trailing: _buildNoteDragHandle(note),
+        onTap: () => _openNoteEditor(note),
+        onLongPress: () {
+          HapticFeedback.mediumImpact();
+          _showNoteOptions(note);
+        },
       ),
     );
   }
@@ -3876,43 +3961,10 @@ class _HomeScreenState extends State<HomeScreen> {
               );
             }
 
-            return Draggable<Object>(
-              data: note,
-              dragAnchorStrategy: (draggable, context, point) => const Offset(125, 28),
-              feedback: _buildNoteDragFeedback(note),
-              onDragStarted: () {
-                _draggedItem = note;
-              },
-              onDragUpdate: (details) {
-                _onDragUpdatePosition(details.globalPosition, isNote: true);
-              },
-              onDragEnd: (details) {
-                _handleDropOnEnd();
-              },
-              onDraggableCanceled: (velocity, offset) {
-                _handleDropOnEnd();
-              },
-              childWhenDragging: Opacity(
-                opacity: 0.35,
-                child: NoteCard(
-                  note: note,
-                  folder: folder,
-                  searchQuery: _searchQuery,
-                  isFolderLocked: isLockedForDisplay,
-                  onTap: () => _openNoteEditor(note),
-                ),
-              ),
-              child: NoteCard(
-                note: note,
-                folder: folder,
-                searchQuery: _searchQuery,
-                isFolderLocked: isLockedForDisplay,
-                onTap: () => _openNoteEditor(note),
-                onLongPress: () {
-                  HapticFeedback.mediumImpact();
-                  _showNoteOptions(note);
-                },
-              ),
+            return _buildDraggableNoteCard(
+              note: note,
+              folder: folder,
+              isFolderLocked: isLockedForDisplay,
             );
           }),
       ],
@@ -4354,46 +4406,11 @@ class _HomeScreenState extends State<HomeScreen> {
               );
             }
 
-            return Draggable<Object>(
-              data: note,
-              dragAnchorStrategy: (draggable, context, point) =>
-                  const Offset(125, 28),
-              feedback: _buildNoteDragFeedback(note),
-              onDragStarted: () {
-                _draggedItem = note;
-              },
-              onDragUpdate: (details) {
-                _onDragUpdatePosition(details.globalPosition, isNote: true);
-              },
-              onDragEnd: (details) {
-                _handleDropOnEnd();
-              },
-              onDraggableCanceled: (velocity, offset) {
-                _handleDropOnEnd();
-              },
-              childWhenDragging: Opacity(
-                opacity: 0.35,
-                child: NoteCard(
-                  note: note,
-                  folder: folder,
-                  folderPath: folderPathStr,
-                  searchQuery: _searchQuery,
-                  isFolderLocked: isLockedForDisplay,
-                  onTap: () => _openNoteEditor(note),
-                ),
-              ),
-              child: NoteCard(
-                note: note,
-                folder: folder,
-                folderPath: folderPathStr,
-                searchQuery: _searchQuery,
-                isFolderLocked: isLockedForDisplay,
-                onTap: () => _openNoteEditor(note),
-                onLongPress: () {
-                  HapticFeedback.mediumImpact();
-                  _showNoteOptions(note);
-                },
-              ),
+            return _buildDraggableNoteCard(
+              note: note,
+              folder: folder,
+              folderPath: folderPathStr,
+              isFolderLocked: isLockedForDisplay,
             );
           }),
         ],
