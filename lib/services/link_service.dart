@@ -17,6 +17,10 @@ class LinkService {
     caseSensitive: false,
   );
 
+  static final RegExp _schemePrefixRegex = RegExp(r'https?:\/\/', caseSensitive: false);
+  static final RegExp _wwwPrefixRegex = RegExp(r'^www\.');
+  static final RegExp _trailingSlashRegex = RegExp(r'\/+$');
+
   /// Cleans trailing punctuations and prepends https:// if scheme is missing
   static String normalizeUrl(String rawUrl) {
     var url = rawUrl.trim();
@@ -30,7 +34,7 @@ class LinkService {
       if (url.endsWith(')') && url.contains('(')) break;
       url = url.substring(0, url.length - 1);
     }
-    if (!url.startsWith(RegExp(r'https?:\/\/', caseSensitive: false))) {
+    if (!url.startsWith(_schemePrefixRegex)) {
       return 'https://$url';
     }
     return url;
@@ -52,7 +56,7 @@ class LinkService {
       final normalized = normalizeUrl(url);
       final uri = Uri.parse(normalized);
       final host = uri.host.isNotEmpty ? uri.host : url;
-      return host.replaceFirst(RegExp(r'^www\.'), '');
+      return host.replaceFirst(_wwwPrefixRegex, '');
     } catch (_) {
       return url;
     }
@@ -62,8 +66,8 @@ class LinkService {
     final lowerLink = linkValue.trim().toLowerCase();
     if (lowerLink.startsWith('mailto:')) return true;
     final stripped = lowerLink
-        .replaceFirst(RegExp(r'^https?:\/\/'), '')
-        .replaceAll(RegExp(r'\/+$'), '');
+        .replaceFirst(_schemePrefixRegex, '')
+        .replaceAll(_trailingSlashRegex, '');
     if (stripped.isEmpty) return false;
     return emailLower.contains(stripped);
   }
@@ -72,8 +76,36 @@ class LinkService {
   /// ensuring email addresses (both local part and domain) remain plain text.
   static void autoFormatLinks(Document doc) {
     final plainText = doc.toPlainText();
-    final urlMatches = urlRegex.allMatches(plainText).toList();
-    final rawEmailMatches = emailRegex.allMatches(plainText);
+    if (!plainText.contains('.') && !plainText.contains('http')) return;
+    _autoFormatLinksInSlice(doc, plainText, 0);
+  }
+
+  /// Line-scoped variant of [autoFormatLinks] for fast keystroke formatting on large documents.
+  static void autoFormatLinksInRange(Document doc, int editStart, int editLength) {
+    final docLen = doc.length;
+    if (docLen <= 1) return;
+    final plainText = doc.toPlainText();
+    if (!plainText.contains('.') && !plainText.contains('http')) return;
+
+    final safeStart = editStart.clamp(0, plainText.length);
+    final safeEnd = (editStart + editLength).clamp(safeStart, plainText.length);
+
+    int lineStart = safeStart > 0 ? plainText.lastIndexOf('\n', safeStart - 1) : -1;
+    lineStart = lineStart == -1 ? 0 : lineStart + 1;
+
+    int lineEnd = plainText.indexOf('\n', safeEnd);
+    if (lineEnd == -1) lineEnd = plainText.length;
+
+    if (lineEnd <= lineStart) return;
+    final sliceText = plainText.substring(lineStart, lineEnd);
+    if (!sliceText.contains('.') && !sliceText.contains('http')) return;
+
+    _autoFormatLinksInSlice(doc, sliceText, lineStart);
+  }
+
+  static void _autoFormatLinksInSlice(Document doc, String sliceText, int baseOffset) {
+    final urlMatches = urlRegex.allMatches(sliceText).toList();
+    final rawEmailMatches = emailRegex.allMatches(sliceText);
 
     final emailRanges = <({int start, int end, String emailLower})>[];
     for (final m in rawEmailMatches) {
@@ -84,12 +116,12 @@ class LinkService {
 
       var start = m.start;
       if (start >= 7 &&
-          plainText.substring(start - 7, start).toLowerCase() == 'mailto:') {
+          sliceText.substring(start - 7, start).toLowerCase() == 'mailto:') {
         start -= 7;
       }
       emailRanges.add((
-        start: start,
-        end: m.end,
+        start: baseOffset + start,
+        end: baseOffset + m.end,
         emailLower: m.group(0)!.toLowerCase(),
       ));
     }
@@ -131,13 +163,13 @@ class LinkService {
 
     for (final match in urlMatches) {
       final overlapsEmail = emailRanges.any(
-        (e) => match.start < e.end && match.end > e.start,
+        (e) => (baseOffset + match.start) < e.end && (baseOffset + match.end) > e.start,
       );
       if (overlapsEmail) continue;
 
       var rawMatch = match.group(0)!;
-      var start = match.start;
-      var end = match.end;
+      final start = baseOffset + match.start;
+      var end = baseOffset + match.end;
 
       while (rawMatch.isNotEmpty &&
           (rawMatch.endsWith('.') ||

@@ -29,13 +29,13 @@ class FolderUtils {
   /// Returns the breadcrumb list of folders from Root to the target folder
   static List<FolderModel> getFolderPath(
     String? folderId,
-    List<FolderModel> allFolders,
-  ) {
+    List<FolderModel> allFolders, {
+    Map<String, FolderModel>? folderMap,
+  }) {
     if (folderId == null) return [];
 
-    final Map<String, FolderModel> folderMap = {
-      for (var f in allFolders) f.id: f
-    };
+    final Map<String, FolderModel> lookup =
+        folderMap ?? {for (var f in allFolders) f.id: f};
 
     final List<FolderModel> path = [];
     String? currentId = folderId;
@@ -43,7 +43,7 @@ class FolderUtils {
 
     while (currentId != null && !visited.contains(currentId)) {
       visited.add(currentId);
-      final folder = folderMap[currentId];
+      final folder = lookup[currentId];
       if (folder != null) {
         path.insert(0, folder);
         currentId = folder.parentId;
@@ -63,25 +63,30 @@ class FolderUtils {
     String? folderId,
     List<FolderModel> allFolders, {
     String? currentFolderId,
+    Map<String, FolderModel>? folderMap,
   }) {
     if (folderId == null) return null;
-    final path = getFolderPath(folderId, allFolders);
+    final lookup = folderMap ?? {for (var f in allFolders) f.id: f};
+    final path = getFolderPath(folderId, allFolders, folderMap: lookup);
 
     // If currentFolderId is provided, any ancestor traversed to reach currentFolderId is already unlocked
-    final Set<String> alreadyNavigatedIds = {};
+    Set<String>? alreadyNavigatedIds;
     if (currentFolderId != null) {
-      final currentPath = getFolderPath(currentFolderId, allFolders);
-      for (final f in currentPath) {
-        alreadyNavigatedIds.add(f.id);
-      }
+      final currentPath =
+          getFolderPath(currentFolderId, allFolders, folderMap: lookup);
+      alreadyNavigatedIds = {for (final f in currentPath) f.id};
     }
 
     for (final folder in path) {
       // If folder was already navigated into or unlocked in session, skip it
-      if (alreadyNavigatedIds.contains(folder.id) || _unlockedFolderIds.contains(folder.id)) {
+      if ((alreadyNavigatedIds != null &&
+              alreadyNavigatedIds.contains(folder.id)) ||
+          _unlockedFolderIds.contains(folder.id)) {
         continue;
       }
-      if (folder.isLocked && folder.password != null && folder.password!.isNotEmpty) {
+      if (folder.isLocked &&
+          folder.password != null &&
+          folder.password!.isNotEmpty) {
         return folder;
       }
     }
@@ -93,8 +98,15 @@ class FolderUtils {
     String? folderId,
     List<FolderModel> allFolders, {
     String? currentFolderId,
+    Map<String, FolderModel>? folderMap,
   }) {
-    return getLockedAncestorFolder(folderId, allFolders, currentFolderId: currentFolderId) != null;
+    return getLockedAncestorFolder(
+          folderId,
+          allFolders,
+          currentFolderId: currentFolderId,
+          folderMap: folderMap,
+        ) !=
+        null;
   }
 
   /// Returns path as string, e.g. "Pekerjaan > Shift Pagi > Laporan Penjualan"
@@ -103,8 +115,10 @@ class FolderUtils {
     List<FolderModel> allFolders, {
     String separator = ' > ',
     String rootLabel = 'Utama',
+    Map<String, FolderModel>? folderMap,
   }) {
-    final path = getFolderPath(folderId, allFolders);
+    if (folderId == null) return rootLabel;
+    final path = getFolderPath(folderId, allFolders, folderMap: folderMap);
     if (path.isEmpty) return rootLabel;
     return path.map((f) => f.name).join(separator);
   }
@@ -166,18 +180,41 @@ class FolderUtils {
     String folderId,
     List<FolderModel> allFolders,
   ) {
+    final Map<String?, List<String>> childrenByParent = {};
+    for (final f in allFolders) {
+      (childrenByParent[f.parentId] ??= []).add(f.id);
+    }
+
     final Set<String> result = {};
     void collect(String pid) {
-      for (final f in allFolders) {
-        if (f.parentId == pid && !result.contains(f.id)) {
-          result.add(f.id);
-          collect(f.id);
+      final children = childrenByParent[pid];
+      if (children == null) return;
+      for (final childId in children) {
+        if (result.add(childId)) {
+          collect(childId);
         }
       }
     }
 
     collect(folderId);
     return result;
+  }
+
+  static Map<String?, List<FolderModel>> _groupSortedByParent(
+    List<FolderModel> allFolders,
+    Set<String> excludedIds,
+  ) {
+    final Map<String?, List<FolderModel>> grouped = {};
+    for (final f in allFolders) {
+      if (excludedIds.contains(f.id)) continue;
+      (grouped[f.parentId] ??= []).add(f);
+    }
+    for (final entry in grouped.entries) {
+      if (entry.value.length > 1) {
+        grouped[entry.key] = sortFolders(entry.value);
+      }
+    }
+    return grouped;
   }
 
   /// Build a flat list of folders with indentation levels for dropdowns / pickers
@@ -187,17 +224,14 @@ class FolderUtils {
   }) {
     final Set<String> excludedIds = excludeFolderId != null
         ? {excludeFolderId, ...getDescendantFolderIds(excludeFolderId, allFolders)}
-        : {};
+        : const {};
 
+    final grouped = _groupSortedByParent(allFolders, excludedIds);
     final List<FolderTreeItem> items = [];
 
     void traverse(String? parentId, int depth) {
-      final children = getSubfolders(
-        parentId,
-        allFolders.where((f) => !excludedIds.contains(f.id)).toList(),
-        sorted: true,
-      );
-
+      final children = grouped[parentId];
+      if (children == null) return;
       for (final child in children) {
         items.add(FolderTreeItem(folder: child, depth: depth));
         traverse(child.id, depth + 1);
@@ -215,15 +249,13 @@ class FolderUtils {
   }) {
     final Set<String> excludedIds = excludeFolderId != null
         ? {excludeFolderId, ...getDescendantFolderIds(excludeFolderId, allFolders)}
-        : {};
+        : const {};
+
+    final grouped = _groupSortedByParent(allFolders, excludedIds);
 
     List<FolderTreeNode> getChildren(String? parentId, int depth) {
-      final subfolders = getSubfolders(
-        parentId,
-        allFolders.where((f) => !excludedIds.contains(f.id)).toList(),
-        sorted: true,
-      );
-
+      final subfolders = grouped[parentId];
+      if (subfolders == null) return const [];
       return subfolders.map((folder) {
         return FolderTreeNode(
           folder: folder,

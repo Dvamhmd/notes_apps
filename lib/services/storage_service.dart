@@ -12,6 +12,13 @@ class StorageService {
   static const String _initialSetupKey = 'is_app_initialized_v2'; // Bump version for nested folders demo
   static const String _sortOptionKey = 'pref_sort_option_v1';
 
+  // Raw-JSON-validated in-memory caches to avoid redundant json.decode calls
+  // while remaining automatically invalidated if underlying SharedPreferences changes (e.g. in tests).
+  static String? _cachedNotesRawJson;
+  static List<NoteModel>? _cachedNotesList;
+  static String? _cachedFoldersRawJson;
+  static List<FolderModel>? _cachedFoldersList;
+
   final _uuid = const Uuid();
 
   Future<void> initializeDefaultsIfNeeded() async {
@@ -121,11 +128,19 @@ class StorageService {
     final prefs = await SharedPreferences.getInstance();
     final String? notesJson = prefs.getString(_notesKey);
     if (notesJson == null || notesJson.isEmpty) {
+      _cachedNotesRawJson = null;
+      _cachedNotesList = null;
       return [];
+    }
+    if (notesJson == _cachedNotesRawJson && _cachedNotesList != null) {
+      return List<NoteModel>.from(_cachedNotesList!);
     }
     try {
       final List<dynamic> decoded = json.decode(notesJson);
-      return decoded.map((item) => NoteModel.fromMap(item)).toList();
+      final list = decoded.map((item) => NoteModel.fromMap(item)).toList();
+      _cachedNotesRawJson = notesJson;
+      _cachedNotesList = List<NoteModel>.from(list);
+      return list;
     } catch (e) {
       return [];
     }
@@ -133,9 +148,10 @@ class StorageService {
 
   Future<void> saveNotes(List<NoteModel> notes) async {
     final prefs = await SharedPreferences.getInstance();
-    final List<Map<String, dynamic>> rawList =
-        notes.map((n) => n.toMap()).toList();
-    await prefs.setString(_notesKey, json.encode(rawList));
+    final encoded = json.encode(notes.map((n) => n.toMap()).toList());
+    _cachedNotesRawJson = encoded;
+    _cachedNotesList = List<NoteModel>.from(notes);
+    await prefs.setString(_notesKey, encoded);
   }
 
   Future<void> saveOrUpdateNote(NoteModel note) async {
@@ -160,11 +176,19 @@ class StorageService {
     final prefs = await SharedPreferences.getInstance();
     final String? foldersJson = prefs.getString(_foldersKey);
     if (foldersJson == null || foldersJson.isEmpty) {
+      _cachedFoldersRawJson = null;
+      _cachedFoldersList = null;
       return [];
+    }
+    if (foldersJson == _cachedFoldersRawJson && _cachedFoldersList != null) {
+      return List<FolderModel>.from(_cachedFoldersList!);
     }
     try {
       final List<dynamic> decoded = json.decode(foldersJson);
-      return decoded.map((item) => FolderModel.fromMap(item)).toList();
+      final list = decoded.map((item) => FolderModel.fromMap(item)).toList();
+      _cachedFoldersRawJson = foldersJson;
+      _cachedFoldersList = List<FolderModel>.from(list);
+      return list;
     } catch (e) {
       return [];
     }
@@ -172,9 +196,10 @@ class StorageService {
 
   Future<void> saveFolders(List<FolderModel> folders) async {
     final prefs = await SharedPreferences.getInstance();
-    final List<Map<String, dynamic>> rawList =
-        folders.map((f) => f.toMap()).toList();
-    await prefs.setString(_foldersKey, json.encode(rawList));
+    final encoded = json.encode(folders.map((f) => f.toMap()).toList());
+    _cachedFoldersRawJson = encoded;
+    _cachedFoldersList = List<FolderModel>.from(folders);
+    await prefs.setString(_foldersKey, encoded);
   }
 
   Future<void> addFolder(FolderModel folder) async {

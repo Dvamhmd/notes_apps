@@ -32,7 +32,8 @@ class _IqTestScreenState extends State<IqTestScreen> {
 
   static const int _targetQuestionCount = IqService.adaptiveTestLength;
   static const int _totalDurationSeconds = 30 * 60; // 30 Menit
-  int _secondsRemaining = _totalDurationSeconds;
+  final ValueNotifier<int> _secondsRemainingNotifier =
+      ValueNotifier<int>(_totalDurationSeconds);
   Timer? _timer;
   final DateTime _startTime = DateTime.now();
 
@@ -57,16 +58,15 @@ class _IqTestScreenState extends State<IqTestScreen> {
   @override
   void dispose() {
     _timer?.cancel();
+    _secondsRemainingNotifier.dispose();
     _scrollController.dispose();
     super.dispose();
   }
 
   void _startTimer() {
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (_secondsRemaining > 0) {
-        setState(() {
-          _secondsRemaining--;
-        });
+      if (_secondsRemainingNotifier.value > 0) {
+        _secondsRemainingNotifier.value--;
       } else {
         _timer?.cancel();
         _autoSubmitOnTimeUp();
@@ -661,37 +661,41 @@ class _IqTestScreenState extends State<IqTestScreen> {
               }
             },
           ),
-          title: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            decoration: BoxDecoration(
-              color: _secondsRemaining < 300
-                  ? const Color(0xFFFEF2F2)
-                  : const Color(0xFFEEF2FF),
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  Icons.timer_rounded,
-                  size: 16,
-                  color: _secondsRemaining < 300
-                      ? const Color(0xFFEF4444)
-                      : const Color(0xFF4F46E5),
+          title: ValueListenableBuilder<int>(
+            valueListenable: _secondsRemainingNotifier,
+            builder: (context, secondsRemaining, _) {
+              final isLowTime = secondsRemaining < 300;
+              final accentColor =
+                  isLowTime ? const Color(0xFFEF4444) : const Color(0xFF4F46E5);
+              return Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                decoration: BoxDecoration(
+                  color: isLowTime
+                      ? const Color(0xFFFEF2F2)
+                      : const Color(0xFFEEF2FF),
+                  borderRadius: BorderRadius.circular(20),
                 ),
-                const SizedBox(width: 6),
-                Text(
-                  _formatTimer(_secondsRemaining),
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: _secondsRemaining < 300
-                        ? const Color(0xFFEF4444)
-                        : const Color(0xFF4F46E5),
-                  ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.timer_rounded,
+                      size: 16,
+                      color: accentColor,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      _formatTimer(secondsRemaining),
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: accentColor,
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              );
+            },
           ),
           centerTitle: true,
           actions: [

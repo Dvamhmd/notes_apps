@@ -35,6 +35,9 @@ class _FolderManageScreenState extends State<FolderManageScreen> {
   late List<FolderModel> _folders;
   late Set<String> _expandedFolderIds;
   late Map<String?, int> _noteCountMap;
+  late List<FolderTreeNode> _cachedTree;
+  late Set<String> _cachedParentIds;
+  late List<FolderTreeNode> _cachedVisibleNodes;
 
   @override
   void initState() {
@@ -43,6 +46,19 @@ class _FolderManageScreenState extends State<FolderManageScreen> {
     // Closed by default so hierarchy is compact
     _expandedFolderIds = <String>{};
     _buildNoteCountMap();
+    _rebuildTreeCache();
+  }
+
+  void _rebuildTreeCache() {
+    _cachedTree = FolderUtils.buildFolderTree(_folders);
+    _cachedParentIds = FolderUtils.getParentFolderIds(_cachedTree);
+    _cachedVisibleNodes =
+        FolderUtils.getVisibleTreeNodes(_cachedTree, _expandedFolderIds);
+  }
+
+  void _rebuildVisibleCache() {
+    _cachedVisibleNodes =
+        FolderUtils.getVisibleTreeNodes(_cachedTree, _expandedFolderIds);
   }
 
   void _buildNoteCountMap() {
@@ -63,6 +79,7 @@ class _FolderManageScreenState extends State<FolderManageScreen> {
         widget.notes.clear();
         widget.notes.addAll(notes);
         _buildNoteCountMap();
+        _rebuildTreeCache();
       });
     }
   }
@@ -198,17 +215,19 @@ class _FolderManageScreenState extends State<FolderManageScreen> {
       } else {
         _expandedFolderIds.add(folderId);
       }
+      _rebuildVisibleCache();
     });
   }
 
   void _toggleExpandAll(List<FolderTreeNode> tree) {
-    final parentIds = FolderUtils.getParentFolderIds(tree);
+    final parentIds = _cachedParentIds;
     setState(() {
       if (_expandedFolderIds.length >= parentIds.length && parentIds.isNotEmpty) {
         _expandedFolderIds.clear();
       } else {
         _expandedFolderIds = Set.from(parentIds);
       }
+      _rebuildVisibleCache();
     });
   }
 
@@ -227,6 +246,7 @@ class _FolderManageScreenState extends State<FolderManageScreen> {
         if (newFolder.parentId != null) {
           _expandedFolderIds.add(newFolder.parentId!);
         }
+        _rebuildTreeCache();
       });
     }
   }
@@ -277,6 +297,7 @@ class _FolderManageScreenState extends State<FolderManageScreen> {
           _folders.addAll(itemsToMove);
         }
       }
+      _rebuildTreeCache();
     });
 
     final storageService = StorageService();
@@ -299,6 +320,7 @@ class _FolderManageScreenState extends State<FolderManageScreen> {
       if (idx >= 0) {
         _folders[idx] = updated;
       }
+      _rebuildTreeCache();
     });
     widget.onTogglePin?.call(folder);
   }
@@ -682,6 +704,8 @@ class _FolderManageScreenState extends State<FolderManageScreen> {
                           widget.notes[i] = widget.notes[i].copyWith(folderId: null);
                         }
                       }
+                      _buildNoteCountMap();
+                      _rebuildTreeCache();
                     });
                     _showToast(
                       'Folder "${folder.name}" dihapus. Catatan dipindahkan ke Beranda',
@@ -755,6 +779,8 @@ class _FolderManageScreenState extends State<FolderManageScreen> {
                       _expandedFolderIds.removeWhere((id) => allFolderIds.contains(id));
                       widget.notes.removeWhere((n) =>
                           n.folderId != null && allFolderIds.contains(n.folderId));
+                      _buildNoteCountMap();
+                      _rebuildTreeCache();
                     });
                     _showToast(
                       'Folder "${folder.name}" dan isinya berhasil dihapus',
@@ -830,11 +856,11 @@ class _FolderManageScreenState extends State<FolderManageScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final tree = FolderUtils.buildFolderTree(_folders);
-    final parentIds = FolderUtils.getParentFolderIds(tree);
+    final tree = _cachedTree;
+    final parentIds = _cachedParentIds;
     final hasNestedFolders = parentIds.isNotEmpty;
     final allExpanded = hasNestedFolders && _expandedFolderIds.length >= parentIds.length;
-    final visibleNodes = FolderUtils.getVisibleTreeNodes(tree, _expandedFolderIds);
+    final visibleNodes = _cachedVisibleNodes;
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
@@ -1051,8 +1077,9 @@ class _FolderManageScreenState extends State<FolderManageScreen> {
                     final subfolderCount = node.children.length;
                     final indentLeft = node.depth * 18.0;
 
-                    return Container(
+                    return RepaintBoundary(
                       key: ValueKey('folder_${folder.id}'),
+                      child: Container(
                       margin: EdgeInsets.only(bottom: 10, left: indentLeft),
                       decoration: BoxDecoration(
                         color: Colors.white,
@@ -1229,6 +1256,7 @@ class _FolderManageScreenState extends State<FolderManageScreen> {
                           ),
                         ),
                       ),
+                    ),
                     );
                   },
                 ),

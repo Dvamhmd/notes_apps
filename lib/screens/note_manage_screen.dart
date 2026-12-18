@@ -37,6 +37,8 @@ class _NoteManageScreenState extends State<NoteManageScreen> {
   late List<NoteModel> _allNotes;
   late List<FolderModel> _folders;
   late Map<String, FolderModel> _folderMap;
+  late Map<String, NoteModel> _noteMap;
+  late List<NoteModel> _cachedFilteredNotes;
 
   String _searchQuery = '';
   final TextEditingController _searchController = TextEditingController();
@@ -48,7 +50,8 @@ class _NoteManageScreenState extends State<NoteManageScreen> {
     super.initState();
     _allNotes = List.from(widget.notes);
     _folders = List.from(widget.folders);
-    _buildFolderMap();
+    _buildLookupMaps();
+    _recomputeFilteredNotes();
     _loadInitialSettings();
   }
 
@@ -58,13 +61,14 @@ class _NoteManageScreenState extends State<NoteManageScreen> {
     super.dispose();
   }
 
-  void _buildFolderMap() {
+  void _buildLookupMaps() {
     _folderMap = {for (final f in _folders) f.id: f};
+    _noteMap = {for (final n in _allNotes) n.id: n};
   }
 
   NoteModel? _getNoteById(String? id) {
     if (id == null) return null;
-    return _allNotes.cast<NoteModel?>().firstWhere((n) => n?.id == id, orElse: () => null);
+    return _noteMap[id];
   }
 
   Future<void> _loadInitialSettings() async {
@@ -72,6 +76,7 @@ class _NoteManageScreenState extends State<NoteManageScreen> {
     if (mounted) {
       setState(() {
         _sortOption = sort;
+        _recomputeFilteredNotes();
       });
     }
   }
@@ -85,7 +90,8 @@ class _NoteManageScreenState extends State<NoteManageScreen> {
         _allNotes = notes;
         _folders = folders;
         _sortOption = sort;
-        _buildFolderMap();
+        _buildLookupMaps();
+        _recomputeFilteredNotes();
       });
     }
   }
@@ -95,7 +101,9 @@ class _NoteManageScreenState extends State<NoteManageScreen> {
     return _folderMap[id];
   }
 
-  List<NoteModel> get _filteredAndSortedNotes {
+  List<NoteModel> get _filteredAndSortedNotes => _cachedFilteredNotes;
+
+  void _recomputeFilteredNotes() {
     var result = List<NoteModel>.from(_allNotes);
 
     // Filter by search query
@@ -111,10 +119,10 @@ class _NoteManageScreenState extends State<NoteManageScreen> {
     // 3. Sorting
     switch (_sortOption) {
       case SortOption.manual:
-        // Keep order as stored in list, but pinned notes still at the top
         final pinned = result.where((n) => n.isPinned).toList();
         final unpinned = result.where((n) => !n.isPinned).toList();
-        return [...pinned, ...unpinned];
+        _cachedFilteredNotes = [...pinned, ...unpinned];
+        break;
 
       case SortOption.lastAccessed:
         final pinned = result.where((n) => n.isPinned).toList()
@@ -129,21 +137,24 @@ class _NoteManageScreenState extends State<NoteManageScreen> {
             final bTime = b.lastAccessedAt ?? b.updatedAt;
             return bTime.compareTo(aTime);
           });
-        return [...pinned, ...unpinned];
+        _cachedFilteredNotes = [...pinned, ...unpinned];
+        break;
 
       case SortOption.title:
         final pinned = result.where((n) => n.isPinned).toList()
           ..sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
         final unpinned = result.where((n) => !n.isPinned).toList()
           ..sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
-        return [...pinned, ...unpinned];
+        _cachedFilteredNotes = [...pinned, ...unpinned];
+        break;
 
       case SortOption.mostAccessed:
         final pinned = result.where((n) => n.isPinned).toList()
           ..sort((a, b) => b.accessCount.compareTo(a.accessCount));
         final unpinned = result.where((n) => !n.isPinned).toList()
           ..sort((a, b) => b.accessCount.compareTo(a.accessCount));
-        return [...pinned, ...unpinned];
+        _cachedFilteredNotes = [...pinned, ...unpinned];
+        break;
     }
   }
 
@@ -328,6 +339,7 @@ class _NoteManageScreenState extends State<NoteManageScreen> {
       onSelect: (newOption) async {
         setState(() {
           _sortOption = newOption;
+          _recomputeFilteredNotes();
         });
         await _storageService.saveSortOption(newOption);
         _showToast(
@@ -976,6 +988,8 @@ class _NoteManageScreenState extends State<NoteManageScreen> {
         _allNotes.add(movedNote);
       }
       _sortOption = SortOption.manual;
+      _buildLookupMaps();
+      _recomputeFilteredNotes();
     });
 
     await _storageService.saveNotes(_allNotes);
@@ -1100,6 +1114,7 @@ class _NoteManageScreenState extends State<NoteManageScreen> {
                           onChanged: (val) {
                             setState(() {
                               _searchQuery = val;
+                              _recomputeFilteredNotes();
                             });
                           },
                           style: const TextStyle(
@@ -1129,6 +1144,7 @@ class _NoteManageScreenState extends State<NoteManageScreen> {
                                       _searchController.clear();
                                       setState(() {
                                         _searchQuery = '';
+                                        _recomputeFilteredNotes();
                                       });
                                     },
                                   )
@@ -1266,7 +1282,11 @@ class _NoteManageScreenState extends State<NoteManageScreen> {
                             itemBuilder: (ctx, index) {
                               final note = notes[index];
                               final folder = _getFolderById(note.folderId);
-                              final isFolderLocked = FolderUtils.isFolderOrAncestorLocked(note.folderId, _folders);
+                              final isFolderLocked = FolderUtils.isFolderOrAncestorLocked(
+                                note.folderId,
+                                _folders,
+                                folderMap: _folderMap,
+                              );
                               return NoteCard(
                                 key: ValueKey(note.id),
                                 note: note,
@@ -1324,7 +1344,11 @@ class _NoteManageScreenState extends State<NoteManageScreen> {
                             itemBuilder: (ctx, index) {
                               final note = notes[index];
                               final folder = _getFolderById(note.folderId);
-                              final isFolderLocked = FolderUtils.isFolderOrAncestorLocked(note.folderId, _folders);
+                              final isFolderLocked = FolderUtils.isFolderOrAncestorLocked(
+                                note.folderId,
+                                _folders,
+                                folderMap: _folderMap,
+                              );
                               return NoteCard(
                                 note: note,
                                 folder: folder,

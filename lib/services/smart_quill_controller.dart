@@ -104,12 +104,13 @@ class SmartQuillController extends QuillController {
         deletedInlineMap = inlineMap;
       } catch (_) {}
 
-      final plain = document.toPlainText();
-      if (index > 0 && index - 1 < plain.length) {
-        final prevChar = plain[index - 1];
-        if (prevChar == '\n' || prevChar == ' ' || prevChar == '\t' || prevChar == '\r') {
-          isDeletionAtBoundary = true;
-        }
+      if (index > 0) {
+        try {
+          final prevChar = document.getPlainText(index - 1, 1);
+          if (prevChar == '\n' || prevChar == ' ' || prevChar == '\t' || prevChar == '\r') {
+            isDeletionAtBoundary = true;
+          }
+        } catch (_) {}
       }
     }
 
@@ -122,9 +123,10 @@ class SmartQuillController extends QuillController {
       shouldNotifyListeners: shouldNotifyListeners,
     );
 
-    // Auto-detect links if text was inserted, deleted, or changed
+    // Auto-detect links in the edited line(s) if text was inserted, deleted, or changed
     if ((data is String && data.isNotEmpty) || len > 0) {
-      LinkService.autoFormatLinks(document);
+      final insertedLen = data is String ? data.length : 0;
+      LinkService.autoFormatLinksInRange(document, index, insertedLen);
     }
 
     if (data is String && data.isNotEmpty) {

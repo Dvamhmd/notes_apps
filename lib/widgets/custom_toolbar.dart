@@ -51,11 +51,54 @@ class _CustomToolbarState extends State<CustomToolbar> {
   final StorageService _storageService = StorageService();
   List<Color> _customColors = [];
 
+  // Cached selection style state to avoid calling getSelectionStyle() 10+ times per build
+  // and skip unnecessary rebuilds when typing plain text with unchanged formatting.
+  bool _cachedBold = false;
+  bool _cachedItalic = false;
+  bool _cachedUnderline = false;
+  bool _cachedBullet = false;
+  bool _cachedNumber = false;
+  String? _cachedAlign;
+  Color _cachedColor = const Color(0xFF0F172A);
+
   @override
   void initState() {
     super.initState();
+    _syncStyleCache();
     widget.controller.addListener(_onControllerUpdate);
     _loadCustomColors();
+  }
+
+  void _syncStyleCache() {
+    final style = widget.controller.getSelectionStyle();
+    final attrs = style.attributes;
+
+    _cachedBold = attrs.containsKey(Attribute.bold.key);
+    _cachedItalic = attrs.containsKey(Attribute.italic.key);
+    _cachedUnderline = attrs.containsKey(Attribute.underline.key);
+
+    final ulAttr = attrs[Attribute.ul.key];
+    _cachedBullet = ulAttr != null && ulAttr.value == Attribute.ul.value;
+
+    final olAttr = attrs[Attribute.ol.key];
+    _cachedNumber = olAttr != null && olAttr.value == Attribute.ol.value;
+
+    _cachedAlign = attrs[Attribute.align.key]?.value?.toString();
+    _cachedColor = _parseColorAttr(attrs[Attribute.color.key]?.value);
+  }
+
+  static Color _parseColorAttr(dynamic rawValue) {
+    if (rawValue != null) {
+      final hexStr = rawValue.toString().replaceAll('#', '');
+      try {
+        if (hexStr.length == 6) {
+          return Color(int.parse('FF$hexStr', radix: 16));
+        } else if (hexStr.length == 8) {
+          return Color(int.parse(hexStr, radix: 16));
+        }
+      } catch (_) {}
+    }
+    return const Color(0xFF0F172A);
   }
 
   Future<void> _loadCustomColors() async {
@@ -123,61 +166,58 @@ class _CustomToolbarState extends State<CustomToolbar> {
   }
 
   void _onControllerUpdate() {
-    if (mounted) {
-      setState(() {});
+    if (!mounted) return;
+    final style = widget.controller.getSelectionStyle();
+    final attrs = style.attributes;
+
+    final nextBold = attrs.containsKey(Attribute.bold.key);
+    final nextItalic = attrs.containsKey(Attribute.italic.key);
+    final nextUnderline = attrs.containsKey(Attribute.underline.key);
+    final ulAttr = attrs[Attribute.ul.key];
+    final nextBullet = ulAttr != null && ulAttr.value == Attribute.ul.value;
+    final olAttr = attrs[Attribute.ol.key];
+    final nextNumber = olAttr != null && olAttr.value == Attribute.ol.value;
+    final nextAlign = attrs[Attribute.align.key]?.value?.toString();
+    final nextColor = _parseColorAttr(attrs[Attribute.color.key]?.value);
+
+    if (nextBold == _cachedBold &&
+        nextItalic == _cachedItalic &&
+        nextUnderline == _cachedUnderline &&
+        nextBullet == _cachedBullet &&
+        nextNumber == _cachedNumber &&
+        nextAlign == _cachedAlign &&
+        nextColor == _cachedColor) {
+      return;
     }
+
+    setState(() {
+      _cachedBold = nextBold;
+      _cachedItalic = nextItalic;
+      _cachedUnderline = nextUnderline;
+      _cachedBullet = nextBullet;
+      _cachedNumber = nextNumber;
+      _cachedAlign = nextAlign;
+      _cachedColor = nextColor;
+    });
   }
 
-  bool get _isBold {
-    final style = widget.controller.getSelectionStyle();
-    return style.containsKey(Attribute.bold.key);
-  }
+  bool get _isBold => _cachedBold;
 
-  bool get _isItalic {
-    final style = widget.controller.getSelectionStyle();
-    return style.containsKey(Attribute.italic.key);
-  }
+  bool get _isItalic => _cachedItalic;
 
-  bool get _isUnderline {
-    final style = widget.controller.getSelectionStyle();
-    return style.containsKey(Attribute.underline.key);
-  }
+  bool get _isUnderline => _cachedUnderline;
 
-  bool get _isBullet {
-    final style = widget.controller.getSelectionStyle();
-    final attr = style.attributes[Attribute.ul.key];
-    return attr != null && attr.value == Attribute.ul.value;
-  }
+  bool get _isBullet => _cachedBullet;
 
-  bool get _isNumber {
-    final style = widget.controller.getSelectionStyle();
-    final attr = style.attributes[Attribute.ol.key];
-    return attr != null && attr.value == Attribute.ol.value;
-  }
+  bool get _isNumber => _cachedNumber;
 
-  bool get _isAlignCenter {
-    final style = widget.controller.getSelectionStyle();
-    final attr = style.attributes[Attribute.align.key];
-    return attr != null && attr.value == 'center';
-  }
+  bool get _isAlignCenter => _cachedAlign == 'center';
 
-  bool get _isAlignRight {
-    final style = widget.controller.getSelectionStyle();
-    final attr = style.attributes[Attribute.align.key];
-    return attr != null && attr.value == 'right';
-  }
+  bool get _isAlignRight => _cachedAlign == 'right';
 
-  bool get _isAlignJustify {
-    final style = widget.controller.getSelectionStyle();
-    final attr = style.attributes[Attribute.align.key];
-    return attr != null && attr.value == 'justify';
-  }
+  bool get _isAlignJustify => _cachedAlign == 'justify';
 
-  bool get _isAlignLeft {
-    final style = widget.controller.getSelectionStyle();
-    final attr = style.attributes[Attribute.align.key];
-    return attr == null || attr.value == 'left' || attr.value == null;
-  }
+  bool get _isAlignLeft => _cachedAlign == null || _cachedAlign == 'left';
 
   IconData get _currentAlignIcon {
     if (_isAlignCenter) return Icons.format_align_center_rounded;
@@ -208,21 +248,7 @@ class _CustomToolbarState extends State<CustomToolbar> {
     return 16.0;
   }
 
-  Color get _currentColor {
-    final style = widget.controller.getSelectionStyle();
-    final colorAttr = style.attributes[Attribute.color.key];
-    if (colorAttr != null && colorAttr.value != null) {
-      final hexStr = colorAttr.value.toString().replaceAll('#', '');
-      try {
-        if (hexStr.length == 6) {
-          return Color(int.parse('FF$hexStr', radix: 16));
-        } else if (hexStr.length == 8) {
-          return Color(int.parse(hexStr, radix: 16));
-        }
-      } catch (_) {}
-    }
-    return const Color(0xFF0F172A);
-  }
+  Color get _currentColor => _cachedColor;
 
   void _toggleBold() {
     widget.controller.formatSelection(
@@ -1121,8 +1147,9 @@ class _CustomToolbarState extends State<CustomToolbar> {
     final hasAnyListActive = _isBullet || _isNumber;
     final hasAnyAlignActive = !_isAlignLeft;
 
-    return Container(
-      decoration: BoxDecoration(
+    return RepaintBoundary(
+      child: Container(
+        decoration: BoxDecoration(
         color: const Color(0xFFF8FAFC),
         border: const Border(
           top: BorderSide(color: Color(0xFFE2E8F0), width: 1),
@@ -1429,6 +1456,7 @@ class _CustomToolbarState extends State<CustomToolbar> {
           ),
         ],
       ),
+    ),
     );
   }
 

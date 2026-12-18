@@ -49,6 +49,9 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
   late bool _isPinned;
   late double _lineSpacing;
   Timer? _debounceTimer;
+  StreamSubscription<DocChange>? _docChangesSub;
+  bool _hasUnsavedChanges = false;
+  String? _cachedSearchPlainTextLower;
 
   // Search in note state
   bool _isSearchMode = false;
@@ -57,11 +60,17 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
   List<int> _searchMatches = [];
   int _currentMatchIndex = 0;
 
-  // Zoom state for pinch-to-zoom (gesture cubit)
+  // Zoom state for pinch-to-zoom (gesture cubit) via ValueNotifier to avoid full-screen rebuilds
+  final ValueNotifier<double> _zoomScaleNotifier = ValueNotifier<double>(1.0);
   double _zoomScale = 1.0;
   double _baseZoomScale = 1.0;
   double _initialPinchDistance = 0.0;
   final Map<int, Offset> _pinchPointers = {};
+
+  // Cached DefaultStyles keyed by (zoomScale, lineSpacing)
+  DefaultStyles? _cachedDefaultStyles;
+  double? _cachedStylesZoom;
+  double? _cachedStylesLineSpacing;
 
   void _handlePointerDown(PointerDownEvent event) {
     _pinchPointers[event.pointer] = event.position;
@@ -82,9 +91,8 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
       final scaleFactor = currentDistance / _initialPinchDistance;
       final newScale = (_baseZoomScale * scaleFactor).clamp(0.6, 3.0);
       if ((newScale - _zoomScale).abs() > 0.005) {
-        setState(() {
-          _zoomScale = newScale;
-        });
+        _zoomScale = newScale;
+        _zoomScaleNotifier.value = newScale;
       }
     }
   }
@@ -117,7 +125,10 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     RichClipboardService.activeController = _quillController;
 
     _titleController.addListener(_scheduleAutoSave);
-    _quillController.addListener(_scheduleAutoSave);
+    // Listen only to document content/format changes (not cursor/selection-only moves)
+    _docChangesSub = _quillController.document.changes.listen((_) {
+      _scheduleAutoSave();
+    });
 
     if (widget.isNewNote) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -152,7 +163,11 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
       RichClipboardService.activeController = null;
     }
     _debounceTimer?.cancel();
-    _saveImmediately();
+    _docChangesSub?.cancel();
+    if (_hasUnsavedChanges) {
+      _saveImmediately();
+    }
+    _zoomScaleNotifier.dispose();
     _titleController.dispose();
     _inNoteSearchController.dispose();
     _inNoteSearchFocusNode.dispose();
@@ -165,6 +180,8 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
   void _openSearchMode() {
     _editorFocusNode.canRequestFocus = false;
     _editorFocusNode.unfocus();
+    _cachedSearchPlainTextLower =
+        _quillController.document.toPlainText().toLowerCase();
     setState(() {
       _isSearchMode = true;
       _searchMatches.clear();
@@ -188,6 +205,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
         : null;
 
     _editorFocusNode.canRequestFocus = true;
+    _cachedSearchPlainTextLower = null;
     setState(() {
       _isSearchMode = false;
       _searchMatches.clear();
@@ -228,8 +246,9 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
       return;
     }
 
-    final plainText = _quillController.document.toPlainText();
-    final lowerText = plainText.toLowerCase();
+    final lowerText = _cachedSearchPlainTextLower ??
+        (_cachedSearchPlainTextLower =
+            _quillController.document.toPlainText().toLowerCase());
     final lowerQuery = trimmed.toLowerCase();
     final matches = <int>[];
 
@@ -301,6 +320,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
 
   void _scheduleAutoSave() {
     if (_isSearchMode) return;
+    _hasUnsavedChanges = true;
     _debounceTimer?.cancel();
     _debounceTimer = Timer(const Duration(milliseconds: 600), () {
       _saveImmediately();
@@ -309,6 +329,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
 
   void _saveImmediately() {
     if (!mounted) return;
+    _hasUnsavedChanges = false;
     final contentJson = json.encode(
       _quillController.document.toDelta().toJson(),
     );
@@ -642,6 +663,309 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     return HorizontalSpacing(baseIndent + extraIndent, 0);
   }
 
+  static final List<EmbedBuilder> _embedBuilders = [
+    DividerEmbedBuilder(),
+  ];
+
+  static const TextStyle _linkAttributeStyle = TextStyle(
+    color: Color(0xFF2563EB),
+    decoration: TextDecoration.underline,
+    decorationColor: Color(0xFF2563EB),
+    decorationThickness: 1.3,
+  );
+
+  static const TextStyle _underlineAttributeStyle = TextStyle(
+    decoration: TextDecoration.underline,
+    decorationThickness: 1.3,
+    decorationStyle: TextDecorationStyle.solid,
+  );
+
+  Widget _buildEditorContextMenu(
+    BuildContext context,
+    QuillRawEditorState rawEditorState,
+  ) {
+    final selection = _quillController.selection;
+    final isCollapsed = selection.isCollapsed;
+
+    final items = <ContextMenuButtonItem>[];
+
+    if (!isCollapsed) {
+      items.add(
+        ContextMenuButtonItem(
+          type: ContextMenuButtonType.cut,
+          label: 'Potong',
+          onPressed: () async {
+            rawEditorState.hideToolbar();
+            await RichClipboardService.cutSelection(_quillController);
+          },
+        ),
+      );
+      items.add(
+        ContextMenuButtonItem(
+          type: ContextMenuButtonType.copy,
+          label: 'Salin',
+          onPressed: () async {
+            rawEditorState.hideToolbar();
+            await RichClipboardService.copySelection(_quillController);
+          },
+        ),
+      );
+    }
+
+    items.add(
+      ContextMenuButtonItem(
+        type: ContextMenuButtonType.paste,
+        label: 'Tempel',
+        onPressed: () async {
+          rawEditorState.hideToolbar();
+          await RichClipboardService.paste(_quillController);
+        },
+      ),
+    );
+
+    items.add(
+      ContextMenuButtonItem(
+        type: ContextMenuButtonType.selectAll,
+        label: 'Pilih Semua',
+        onPressed: () {
+          rawEditorState.selectAll(SelectionChangedCause.toolbar);
+        },
+      ),
+    );
+
+    // Append any additional system/custom items (like share)
+    for (final rawItem in rawEditorState.contextMenuButtonItems) {
+      if (rawItem.type != ContextMenuButtonType.cut &&
+          rawItem.type != ContextMenuButtonType.copy &&
+          rawItem.type != ContextMenuButtonType.paste &&
+          rawItem.type != ContextMenuButtonType.selectAll) {
+        items.add(rawItem);
+      }
+    }
+
+    return TextFieldTapRegion(
+      child: AdaptiveTextSelectionToolbar.buttonItems(
+        anchors: rawEditorState.contextMenuAnchors,
+        buttonItems: items,
+      ),
+    );
+  }
+
+  TextStyle _buildCustomAttributeStyle(Attribute attribute) {
+    if (attribute.key == Attribute.link.key) {
+      return _linkAttributeStyle;
+    }
+    if (attribute.key == Attribute.underline.key) {
+      return _underlineAttributeStyle;
+    }
+    if (attribute.key == Attribute.lineHeight.key) {
+      final h = double.tryParse(attribute.value?.toString() ?? '');
+      if (h != null && h > 0) {
+        return TextStyle(height: h.clamp(1.0, 3.0));
+      }
+    }
+    if (attribute.key == Attribute.size.key) {
+      final val = attribute.value;
+      if (val != null) {
+        if (val == 'small') return TextStyle(fontSize: 12 * _zoomScale);
+        if (val == 'normal') return TextStyle(fontSize: 15 * _zoomScale);
+        if (val == 'large') return TextStyle(fontSize: 20 * _zoomScale);
+        if (val == 'huge') return TextStyle(fontSize: 26 * _zoomScale);
+        final size = double.tryParse(val.toString());
+        if (size != null) {
+          return TextStyle(fontSize: size * _zoomScale);
+        }
+      }
+    }
+    if (attribute.key == Attribute.header.key) {
+      final h = _parseHeaderValue(attribute.value);
+      if (h != null) {
+        return TextStyle(fontSize: h * _zoomScale);
+      }
+    }
+    return const TextStyle();
+  }
+
+  // ignore: experimental_member_use
+  Widget? _buildCustomLeadingBlock(Node node, dynamic config) {
+    final effectiveFontSize = _resolveEffectiveFontSize(node, config) * _zoomScale;
+    final effectiveColor = _resolveEffectiveColor(node, config);
+    final effectiveFontWeight = _resolveEffectiveFontWeight(node, config);
+
+    final blockHeightAttr = node.style.attributes[Attribute.lineHeight.key];
+    final customHeight = blockHeightAttr?.value != null
+        ? double.tryParse(blockHeightAttr!.value.toString())
+        : null;
+    final effectiveHeight = (customHeight ?? _lineSpacing).clamp(1.0, 3.0);
+
+    // The list line in Flutter Quill has a minimum bounding strut of 15.0 pt
+    // and expands when text font size is larger than 15.0 pt.
+    final nominalFontSize = math.max(15.0 * _zoomScale, effectiveFontSize);
+    final lineBoxHeight = nominalFontSize * effectiveHeight;
+
+    if (config.attribute == Attribute.ul) {
+      final extraIndent = _resolveListExtraIndent(config.attrs);
+      final bulletSize = (effectiveFontSize * 0.38).clamp(3.5 * _zoomScale, 14.0 * _zoomScale);
+      final paddingEnd = (effectiveFontSize * 0.45).clamp(6.0 * _zoomScale, 16.0 * _zoomScale);
+
+      // Optical vertical center calculation for Poppins text glyphs
+      final baselineY = (lineBoxHeight / 2) + (nominalFontSize * 0.35);
+      final opticalCenterY = baselineY - (effectiveFontSize * 0.35);
+      final maxBulletTop = math.max(0.0, lineBoxHeight - bulletSize);
+      final bulletTop = (opticalCenterY - (bulletSize / 2)).clamp(0.0, maxBulletTop);
+
+      return Container(
+        height: lineBoxHeight,
+        padding: EdgeInsetsDirectional.only(
+          start: extraIndent,
+          end: paddingEnd,
+        ),
+        alignment: AlignmentDirectional.topStart,
+        child: Padding(
+          padding: EdgeInsets.only(top: bulletTop),
+          child: Container(
+            width: bulletSize,
+            height: bulletSize,
+            decoration: BoxDecoration(
+              color: effectiveColor,
+              shape: BoxShape.circle,
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (config.attribute == Attribute.ol) {
+      final extraIndent = _resolveListExtraIndent(config.attrs);
+      final numberStr =
+          '${config.getIndexNumberByIndent ?? '1'}${config.withDot ? '.' : ''}';
+      final paddingEnd = (effectiveFontSize * 0.4).clamp(6.0 * _zoomScale, 16.0 * _zoomScale);
+
+      final effectiveStyle = TextStyle(
+        fontFamily: 'Poppins',
+        fontSize: effectiveFontSize,
+        fontWeight: effectiveFontWeight,
+        color: effectiveColor,
+        height: effectiveHeight,
+      );
+
+      return Container(
+        height: lineBoxHeight,
+        padding: EdgeInsetsDirectional.only(
+          start: extraIndent,
+          end: paddingEnd,
+        ),
+        alignment: AlignmentDirectional.topStart,
+        child: Text(
+          numberStr,
+          style: effectiveStyle,
+          strutStyle: StrutStyle(
+            fontFamily: 'Poppins',
+            fontSize: nominalFontSize,
+            height: effectiveHeight,
+            forceStrutHeight: true,
+          ),
+          textAlign: TextAlign.start,
+          maxLines: 1,
+          softWrap: false,
+        ),
+      );
+    }
+
+    return null;
+  }
+
+  DefaultStyles _getOrBuildDefaultStyles(double zoomScale) {
+    if (_cachedDefaultStyles != null &&
+        _cachedStylesZoom == zoomScale &&
+        _cachedStylesLineSpacing == _lineSpacing) {
+      return _cachedDefaultStyles!;
+    }
+    _cachedStylesZoom = zoomScale;
+    _cachedStylesLineSpacing = _lineSpacing;
+    _cachedDefaultStyles = DefaultStyles(
+      link: _linkAttributeStyle,
+      paragraph: DefaultTextBlockStyle(
+        TextStyle(
+          fontFamily: 'Poppins',
+          fontSize: 15 * zoomScale,
+          color: const Color(0xFF1E293B),
+          height: _lineSpacing.clamp(1.0, 3.0),
+        ),
+        const HorizontalSpacing(0, 0),
+        const VerticalSpacing(0, 1.8),
+        const VerticalSpacing(0, 0),
+        null,
+      ),
+      h1: DefaultTextBlockStyle(
+        TextStyle(
+          fontFamily: 'Poppins',
+          fontSize: 24 * zoomScale,
+          fontWeight: FontWeight.w700,
+          color: const Color(0xFF0F172A),
+          height: (_lineSpacing * 0.85).clamp(1.1, 2.4),
+        ),
+        const HorizontalSpacing(0, 0),
+        const VerticalSpacing(16, 8),
+        const VerticalSpacing(0, 0),
+        null,
+      ),
+      h2: DefaultTextBlockStyle(
+        TextStyle(
+          fontFamily: 'Poppins',
+          fontSize: 20 * zoomScale,
+          fontWeight: FontWeight.w600,
+          color: const Color(0xFF1E293B),
+          height: (_lineSpacing * 0.9).clamp(1.15, 2.5),
+        ),
+        const HorizontalSpacing(0, 0),
+        const VerticalSpacing(12, 6),
+        const VerticalSpacing(0, 0),
+        null,
+      ),
+      h3: DefaultTextBlockStyle(
+        TextStyle(
+          fontFamily: 'Poppins',
+          fontSize: 17 * zoomScale,
+          fontWeight: FontWeight.w600,
+          color: const Color(0xFF334155),
+          height: (_lineSpacing * 0.95).clamp(1.2, 2.6),
+        ),
+        const HorizontalSpacing(0, 0),
+        const VerticalSpacing(8, 4),
+        const VerticalSpacing(0, 0),
+        null,
+      ),
+      lists: DefaultListBlockStyle(
+        TextStyle(
+          fontFamily: 'Poppins',
+          fontSize: 15 * zoomScale,
+          color: const Color(0xFF1E293B),
+          height: _lineSpacing.clamp(1.0, 3.0),
+        ),
+        const HorizontalSpacing(0, 0),
+        const VerticalSpacing(2, 1.2),
+        const VerticalSpacing(0, 0),
+        null,
+        null,
+        indentWidthBuilder: _buildListIndentWidth,
+      ),
+      leading: DefaultTextBlockStyle(
+        TextStyle(
+          fontFamily: 'Poppins',
+          fontSize: 15 * zoomScale,
+          color: const Color(0xFF1E293B),
+          height: _lineSpacing.clamp(1.0, 3.0),
+        ),
+        const HorizontalSpacing(0, 0),
+        const VerticalSpacing(0, 0),
+        const VerticalSpacing(0, 0),
+        null,
+      ),
+    );
+    return _cachedDefaultStyles!;
+  }
+
   @override
   Widget build(BuildContext context) {
     return PopScope(
@@ -652,7 +976,9 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
           _closeSearchMode();
           return;
         }
-        _saveImmediately();
+        if (_hasUnsavedChanges) {
+          _saveImmediately();
+        }
       },
       child: Scaffold(
         backgroundColor: Colors.white,
@@ -685,7 +1011,9 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                   ),
                   tooltip: 'Kembali',
                   onPressed: () {
-                    _saveImmediately();
+                    if (_hasUnsavedChanges || widget.isNewNote) {
+                      _saveImmediately();
+                    }
                     Navigator.of(context).pop();
                   },
                 ),
@@ -849,7 +1177,6 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                                   onTap: () {
                                     _quillController.undo();
                                     setMenuState(() {});
-                                    setState(() {});
                                   },
                                 ),
                                 const SizedBox(width: 4),
@@ -860,7 +1187,6 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                                   onTap: () {
                                     _quillController.redo();
                                     setMenuState(() {});
-                                    setState(() {});
                                   },
                                 ),
                                 Container(
@@ -960,330 +1286,55 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                             focusNode: _editorFocusNode,
                             scrollController: _editorScrollController,
                             editorKey: _editorKey,
-                            child: QuillEditor.basic(
-                              key: _editorKey,
-                            controller: _quillController,
-                            focusNode: _editorFocusNode,
-                            scrollController: _editorScrollController,
-                            config: QuillEditorConfig(
-                              enableInteractiveSelection: true,
-                              showCursor: true,
-                              paintCursorAboveText: true,
-                              enableSelectionToolbar: !_isSearchMode,
-                              textSelectionControls: CustomTouchTextSelectionControls.instance,
-                              linkActionPickerDelegate: (context, link, node) async {
-                                await LinkService.showLinkActionDialog(
-                                  context,
-                                  link,
+                            child: ValueListenableBuilder<double>(
+                              valueListenable: _zoomScaleNotifier,
+                              builder: (context, zoomScale, _) {
+                                final styles = _getOrBuildDefaultStyles(zoomScale);
+                                return QuillEditor.basic(
+                                  key: _editorKey,
                                   controller: _quillController,
-                                );
-                                return LinkMenuAction.none;
-                              },
-                              onLaunchUrl: (url) async {
-                                await LinkService.showLinkActionDialog(
-                                  context,
-                                  url,
-                                  controller: _quillController,
-                                );
-                              },
-                              contextMenuBuilder: (context, rawEditorState) {
-                                final selection = _quillController.selection;
-                                final isCollapsed = selection.isCollapsed;
-
-                                final items = <ContextMenuButtonItem>[];
-
-                                if (!isCollapsed) {
-                                  items.add(
-                                    ContextMenuButtonItem(
-                                      type: ContextMenuButtonType.cut,
-                                      label: 'Potong',
-                                      onPressed: () async {
-                                        rawEditorState.hideToolbar();
-                                        await RichClipboardService.cutSelection(_quillController);
-                                      },
-                                    ),
-                                  );
-                                  items.add(
-                                    ContextMenuButtonItem(
-                                      type: ContextMenuButtonType.copy,
-                                      label: 'Salin',
-                                      onPressed: () async {
-                                        rawEditorState.hideToolbar();
-                                        await RichClipboardService.copySelection(_quillController);
-                                      },
-                                    ),
-                                  );
-                                }
-
-                                items.add(
-                                  ContextMenuButtonItem(
-                                    type: ContextMenuButtonType.paste,
-                                    label: 'Tempel',
-                                    onPressed: () async {
-                                      rawEditorState.hideToolbar();
-                                      await RichClipboardService.paste(_quillController);
+                                  focusNode: _editorFocusNode,
+                                  scrollController: _editorScrollController,
+                                  config: QuillEditorConfig(
+                                    enableInteractiveSelection: true,
+                                    showCursor: true,
+                                    paintCursorAboveText: true,
+                                    enableSelectionToolbar: !_isSearchMode,
+                                    textSelectionControls: CustomTouchTextSelectionControls.instance,
+                                    linkActionPickerDelegate: (context, link, node) async {
+                                      await LinkService.showLinkActionDialog(
+                                        context,
+                                        link,
+                                        controller: _quillController,
+                                      );
+                                      return LinkMenuAction.none;
                                     },
-                                  ),
-                                );
-
-                                items.add(
-                                  ContextMenuButtonItem(
-                                    type: ContextMenuButtonType.selectAll,
-                                    label: 'Pilih Semua',
-                                    onPressed: () {
-                                      rawEditorState.selectAll(SelectionChangedCause.toolbar);
+                                    onLaunchUrl: (url) async {
+                                      await LinkService.showLinkActionDialog(
+                                        context,
+                                        url,
+                                        controller: _quillController,
+                                      );
                                     },
-                                  ),
-                                );
-
-                                // Append any additional system/custom items (like share)
-                                for (final rawItem in rawEditorState.contextMenuButtonItems) {
-                                  if (rawItem.type != ContextMenuButtonType.cut &&
-                                      rawItem.type != ContextMenuButtonType.copy &&
-                                      rawItem.type != ContextMenuButtonType.paste &&
-                                      rawItem.type != ContextMenuButtonType.selectAll) {
-                                    items.add(rawItem);
-                                  }
-                                }
-
-                                return TextFieldTapRegion(
-                                  child: AdaptiveTextSelectionToolbar.buttonItems(
-                                    anchors: rawEditorState.contextMenuAnchors,
-                                    buttonItems: items,
+                                    contextMenuBuilder: _buildEditorContextMenu,
+                                    scrollable: true,
+                                    expands: true,
+                                    padding: const EdgeInsets.only(bottom: 80),
+                                    embedBuilders: _embedBuilders,
+                                    customStyleBuilder: _buildCustomAttributeStyle,
+                                    // ignore: experimental_member_use
+                                    customLeadingBlockBuilder: _buildCustomLeadingBlock,
+                                    customStyles: styles,
                                   ),
                                 );
                               },
-                              scrollable: true,
-                              expands: true,
-                              padding: const EdgeInsets.only(bottom: 80),
-                              embedBuilders: [
-                                DividerEmbedBuilder(),
-                              ],
-                              customStyleBuilder: (Attribute attribute) {
-                                if (attribute.key == Attribute.link.key) {
-                                  return const TextStyle(
-                                    color: Color(0xFF2563EB),
-                                    decoration: TextDecoration.underline,
-                                    decorationColor: Color(0xFF2563EB),
-                                    decorationThickness: 1.3,
-                                  );
-                                }
-                                if (attribute.key == Attribute.underline.key) {
-                                  return const TextStyle(
-                                    decoration: TextDecoration.underline,
-                                    decorationThickness: 1.3,
-                                    decorationStyle: TextDecorationStyle.solid,
-                                  );
-                                }
-                                if (attribute.key == Attribute.lineHeight.key) {
-                                  final h = double.tryParse(attribute.value?.toString() ?? '');
-                                  if (h != null && h > 0) {
-                                    return TextStyle(height: h.clamp(1.0, 3.0));
-                                  }
-                                }
-                                if (attribute.key == Attribute.size.key) {
-                                  final val = attribute.value;
-                                  if (val != null) {
-                                    if (val == 'small') return TextStyle(fontSize: 12 * _zoomScale);
-                                    if (val == 'normal') return TextStyle(fontSize: 15 * _zoomScale);
-                                    if (val == 'large') return TextStyle(fontSize: 20 * _zoomScale);
-                                    if (val == 'huge') return TextStyle(fontSize: 26 * _zoomScale);
-                                    final size = double.tryParse(val.toString());
-                                    if (size != null) {
-                                      return TextStyle(fontSize: size * _zoomScale);
-                                    }
-                                  }
-                                }
-                                if (attribute.key == Attribute.header.key) {
-                                  final h = _parseHeaderValue(attribute.value);
-                                  if (h != null) {
-                                    return TextStyle(fontSize: h * _zoomScale);
-                                  }
-                                }
-                                return const TextStyle();
-                              },
-                              // ignore: experimental_member_use
-                              customLeadingBlockBuilder: (node, config) {
-                                final effectiveFontSize = _resolveEffectiveFontSize(node, config) * _zoomScale;
-                                final effectiveColor = _resolveEffectiveColor(node, config);
-                                final effectiveFontWeight = _resolveEffectiveFontWeight(node, config);
-
-                                final blockHeightAttr = node.style.attributes[Attribute.lineHeight.key];
-                                final customHeight = blockHeightAttr?.value != null
-                                    ? double.tryParse(blockHeightAttr!.value.toString())
-                                    : null;
-                                final effectiveHeight = (customHeight ?? _lineSpacing).clamp(1.0, 3.0);
-
-                                // The list line in Flutter Quill has a minimum bounding strut of 15.0 pt
-                                // and expands when text font size is larger than 15.0 pt.
-                                final nominalFontSize = math.max(15.0 * _zoomScale, effectiveFontSize);
-                                final lineBoxHeight = nominalFontSize * effectiveHeight;
-
-                                if (config.attribute == Attribute.ul) {
-                                  final extraIndent = _resolveListExtraIndent(config.attrs);
-                                  final bulletSize = (effectiveFontSize * 0.38).clamp(3.5 * _zoomScale, 14.0 * _zoomScale);
-                                  final paddingEnd = (effectiveFontSize * 0.45).clamp(6.0 * _zoomScale, 16.0 * _zoomScale);
-
-                                  // Optical vertical center calculation for Poppins text glyphs
-                                  final baselineY = (lineBoxHeight / 2) + (nominalFontSize * 0.35);
-                                  final opticalCenterY = baselineY - (effectiveFontSize * 0.35);
-                                  final maxBulletTop = math.max(0.0, lineBoxHeight - bulletSize);
-                                  final bulletTop = (opticalCenterY - (bulletSize / 2)).clamp(0.0, maxBulletTop);
-
-                                  return Container(
-                                    height: lineBoxHeight,
-                                    padding: EdgeInsetsDirectional.only(
-                                      start: extraIndent,
-                                      end: paddingEnd,
-                                    ),
-                                    alignment: AlignmentDirectional.topStart,
-                                    child: Padding(
-                                      padding: EdgeInsets.only(top: bulletTop),
-                                      child: Container(
-                                        width: bulletSize,
-                                        height: bulletSize,
-                                        decoration: BoxDecoration(
-                                          color: effectiveColor,
-                                          shape: BoxShape.circle,
-                                        ),
-                                      ),
-                                    ),
-                                  );
-                                }
-
-                                if (config.attribute == Attribute.ol) {
-                                  final extraIndent = _resolveListExtraIndent(config.attrs);
-                                  final numberStr =
-                                      '${config.getIndexNumberByIndent ?? '1'}${config.withDot ? '.' : ''}';
-                                  final paddingEnd = (effectiveFontSize * 0.4).clamp(6.0 * _zoomScale, 16.0 * _zoomScale);
-
-                                  final effectiveStyle = TextStyle(
-                                    fontFamily: 'Poppins',
-                                    fontSize: effectiveFontSize,
-                                    fontWeight: effectiveFontWeight,
-                                    color: effectiveColor,
-                                    height: effectiveHeight,
-                                  );
-
-                                  return Container(
-                                    height: lineBoxHeight,
-                                    padding: EdgeInsetsDirectional.only(
-                                      start: extraIndent,
-                                      end: paddingEnd,
-                                    ),
-                                    alignment: AlignmentDirectional.topStart,
-                                    child: Text(
-                                      numberStr,
-                                      style: effectiveStyle,
-                                      strutStyle: StrutStyle(
-                                        fontFamily: 'Poppins',
-                                        fontSize: nominalFontSize,
-                                        height: effectiveHeight,
-                                        forceStrutHeight: true,
-                                      ),
-                                      textAlign: TextAlign.start,
-                                      maxLines: 1,
-                                      softWrap: false,
-                                    ),
-                                  );
-                                }
-
-                                return null;
-                              },
-                              customStyles: DefaultStyles(
-                                link: const TextStyle(
-                                  color: Color(0xFF2563EB),
-                                  decoration: TextDecoration.underline,
-                                  decorationColor: Color(0xFF2563EB),
-                                  decorationThickness: 1.3,
-                                ),
-                                paragraph: DefaultTextBlockStyle(
-                                  TextStyle(
-                                    fontFamily: 'Poppins',
-                                    fontSize: 15 * _zoomScale,
-                                    color: const Color(0xFF1E293B),
-                                    height: _lineSpacing.clamp(1.0, 3.0),
-                                  ),
-                                  const HorizontalSpacing(0, 0),
-                                  const VerticalSpacing(0, 1.8),
-                                  const VerticalSpacing(0, 0),
-                                  null,
-                                ),
-                                h1: DefaultTextBlockStyle(
-                                  TextStyle(
-                                    fontFamily: 'Poppins',
-                                    fontSize: 24 * _zoomScale,
-                                    fontWeight: FontWeight.w700,
-                                    color: const Color(0xFF0F172A),
-                                    height: (_lineSpacing * 0.85).clamp(1.1, 2.4),
-                                  ),
-                                  const HorizontalSpacing(0, 0),
-                                  const VerticalSpacing(16, 8),
-                                  const VerticalSpacing(0, 0),
-                                  null,
-                                ),
-                                h2: DefaultTextBlockStyle(
-                                  TextStyle(
-                                    fontFamily: 'Poppins',
-                                    fontSize: 20 * _zoomScale,
-                                    fontWeight: FontWeight.w600,
-                                    color: const Color(0xFF1E293B),
-                                    height: (_lineSpacing * 0.9).clamp(1.15, 2.5),
-                                  ),
-                                  const HorizontalSpacing(0, 0),
-                                  const VerticalSpacing(12, 6),
-                                  const VerticalSpacing(0, 0),
-                                  null,
-                                ),
-                                h3: DefaultTextBlockStyle(
-                                  TextStyle(
-                                    fontFamily: 'Poppins',
-                                    fontSize: 17 * _zoomScale,
-                                    fontWeight: FontWeight.w600,
-                                    color: const Color(0xFF334155),
-                                    height: (_lineSpacing * 0.95).clamp(1.2, 2.6),
-                                  ),
-                                  const HorizontalSpacing(0, 0),
-                                  const VerticalSpacing(8, 4),
-                                  const VerticalSpacing(0, 0),
-                                  null,
-                                ),
-                                lists: DefaultListBlockStyle(
-                                  TextStyle(
-                                    fontFamily: 'Poppins',
-                                    fontSize: 15 * _zoomScale,
-                                    color: const Color(0xFF1E293B),
-                                    height: _lineSpacing.clamp(1.0, 3.0),
-                                  ),
-                                  const HorizontalSpacing(0, 0),
-                                  const VerticalSpacing(2, 1.2),
-                                  const VerticalSpacing(0, 0),
-                                  null,
-                                  null,
-                                  indentWidthBuilder: _buildListIndentWidth,
-                                ),
-                                leading: DefaultTextBlockStyle(
-                                  TextStyle(
-                                    fontFamily: 'Poppins',
-                                    fontSize: 15 * _zoomScale,
-                                    color: const Color(0xFF1E293B),
-                                    height: _lineSpacing.clamp(1.0, 3.0),
-                                  ),
-                                  const HorizontalSpacing(0, 0),
-                                  const VerticalSpacing(0, 0),
-                                  const VerticalSpacing(0, 0),
-                                  null,
-                                ),
-                              ),
                             ),
-
                           ),
                         ),
                       ),
                     ),
                   ),
                 ),
-              ),
                 // Custom Toolbar for Rich Text Styling & Line Spacing
                 CustomToolbar(
                   controller: _quillController,

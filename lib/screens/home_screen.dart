@@ -162,14 +162,22 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Map<String, FolderModel> _folderMap = {};
+  Map<String, NoteModel> _noteMap = {};
   Map<String, int> _folderNoteCountMap = {};
   Map<String, int> _subfolderCountMap = {};
+  List<FolderModel> _cachedBreadcrumbPath = [];
   List<NoteModel> _cachedCurrentNotes = [];
   List<FolderModel> _cachedCurrentSubfolders = [];
   List<FolderModel> _cachedSearchFolders = [];
 
   void _recalculateDerivedData() {
     _folderMap = {for (final f in _folders) f.id: f};
+    _noteMap = {for (final n in _allNotes) n.id: n};
+    _cachedBreadcrumbPath = FolderUtils.getFolderPath(
+      _currentFolderId,
+      _folders,
+      folderMap: _folderMap,
+    );
 
     final noteCounts = <String, int>{};
     for (final n in _allNotes) {
@@ -338,7 +346,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   NoteModel? _getNoteById(String? id) {
     if (id == null) return null;
-    return _allNotes.cast<NoteModel?>().firstWhere((n) => n?.id == id, orElse: () => null);
+    return _noteMap[id];
   }
 
   List<FolderModel> get _currentSubfolders => _cachedCurrentSubfolders;
@@ -528,11 +536,25 @@ class _HomeScreenState extends State<HomeScreen> {
             isNewNote: isNewNote,
             onSave: (updated) async {
               await _storageService.saveOrUpdateNote(updated);
-              _loadData();
+              if (!mounted) return;
+              setState(() {
+                final idx = _allNotes.indexWhere((n) => n.id == updated.id);
+                if (idx >= 0) {
+                  _allNotes[idx] = updated;
+                } else {
+                  _allNotes.insert(0, updated);
+                }
+                _recalculateDerivedData();
+              });
             },
             onDelete: (id) async {
               await _storageService.deleteNote(id);
-              await _loadData();
+              if (mounted) {
+                setState(() {
+                  _allNotes.removeWhere((n) => n.id == id);
+                  _recalculateDerivedData();
+                });
+              }
               final noteTitle = note.title.isEmpty ? 'Catatan' : 'Catatan "${note.title}"';
               _showToast(
                 '$noteTitle berhasil dihapus',
@@ -542,7 +564,11 @@ class _HomeScreenState extends State<HomeScreen> {
             },
             onFolderCreated: (newFolder) async {
               await _storageService.addFolder(newFolder);
-              _loadData();
+              if (!mounted) return;
+              setState(() {
+                _folders.add(newFolder);
+                _recalculateDerivedData();
+              });
             },
           ),
         ),
@@ -1112,9 +1138,8 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _showFolderOptions(FolderModel folder) {
-    final noteCount = _allNotes.where((n) => n.folderId == folder.id).length;
-    final subfolderCount =
-        _folders.where((f) => f.parentId == folder.id).length;
+    final noteCount = _folderNoteCountMap[folder.id] ?? 0;
+    final subfolderCount = _subfolderCountMap[folder.id] ?? 0;
 
     showModalBottomSheet(
       context: context,
@@ -2336,7 +2361,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final currentFolder = _getFolderById(_currentFolderId);
-    final breadcrumbPath = FolderUtils.getFolderPath(_currentFolderId, _folders);
+    final breadcrumbPath = _cachedBreadcrumbPath;
 
     final canPopDirectly = !_isSelectionMode &&
         _searchQuery.isEmpty &&
@@ -2356,6 +2381,7 @@ class _HomeScreenState extends State<HomeScreen> {
           _searchController.clear();
           setState(() {
             _searchQuery = '';
+            _recalculateFilteredItems();
           });
           return;
         }
@@ -3081,9 +3107,7 @@ class _HomeScreenState extends State<HomeScreen> {
     }
 
     // 2. Check Breadcrumb folder items
-    final breadcrumbPath = _currentFolderId == null
-        ? <FolderModel>[]
-        : FolderUtils.getFolderPath(_currentFolderId, _folders);
+    final breadcrumbPath = _cachedBreadcrumbPath;
     for (final bf in breadcrumbPath) {
       if (_isValidDropTarget(bf.id)) {
         final key = _targetKeys['breadcrumb_${bf.id}'];
@@ -3757,7 +3781,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  /// Folder Content View with Subfolders grid/list + Notes list
+  /// Folder Content View with Subfolders grid/list + Notes list (lazy slivers)
   Widget _buildFolderContentView() {
     final subfolders = _currentSubfolders;
     final notes = _currentNotes;
@@ -3769,28 +3793,128 @@ class _HomeScreenState extends State<HomeScreen> {
       return _buildEmptyState();
     }
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 90),
-      children: [
-        // Subfolders Section (if any exists in current level)
+    final isFolderLocked = FolderUtils.isFolderOrAncestorLocked(
+      _currentFolderId,
+      _folders,
+      currentFolderId: _currentFolderId,
+      folderMap: _folderMap,
+    );
+
+    return CustomScrollView(
+      slivers: [
         if (subfolders.isNotEmpty) ...[
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                isRoot
-                    ? 'FOLDER (${subfolders.length})'
-                    : 'SUBFOLDER (${subfolders.length})',
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: Color(0xFF94A3B8),
-                  letterSpacing: 0.8,
-                ),
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 10),
+            sliver: SliverToBoxAdapter(
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    isRoot
+                        ? 'FOLDER (${subfolders.length})'
+                        : 'SUBFOLDER (${subfolders.length})',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF94A3B8),
+                      letterSpacing: 0.8,
+                    ),
+                  ),
+                  if (isRoot)
+                    InkWell(
+                      onTap: () => _openManageFolders(),
+                      borderRadius: BorderRadius.circular(8),
+                      child: const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                        child: Row(
+                          children: [
+                            Text(
+                              'Lihat Semua',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: Color(0xFF4F46E5),
+                              ),
+                            ),
+                            SizedBox(width: 4),
+                            Icon(
+                              Icons.arrow_forward_ios_rounded,
+                              size: 11,
+                              color: Color(0xFF4F46E5),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
+                  else
+                    InkWell(
+                      onTap: () => _showCreateFolderDialog(),
+                      borderRadius: BorderRadius.circular(8),
+                      child: const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.add_rounded,
+                              size: 14,
+                              color: Color(0xFF4F46E5),
+                            ),
+                            SizedBox(width: 2),
+                            Text(
+                              'Subfolder Baru',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: Color(0xFF4F46E5),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
               ),
-              if (isRoot)
+            ),
+          ),
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            sliver: _buildSubfoldersSliverGrid(displayedFolders),
+          ),
+          const SliverToBoxAdapter(child: SizedBox(height: 20)),
+        ],
+
+        // Notes Section Header
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(20, subfolders.isEmpty ? 8 : 0, 20, 10),
+          sliver: SliverToBoxAdapter(
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Row(
+                  children: [
+                    Text(
+                      'CATATAN (${notes.length})',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF94A3B8),
+                        letterSpacing: 0.8,
+                      ),
+                    ),
+                    if (notes.isNotEmpty && _currentFolderId == null) ...[
+                      const SizedBox(width: 6),
+                      const Text(
+                        '• Tanpa Folder',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: Color(0xFF94A3B8),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
                 InkWell(
-                  onTap: () => _openManageFolders(),
+                  onTap: () => _openManageNotes(folderId: _currentFolderId),
                   borderRadius: BorderRadius.circular(8),
                   child: const Padding(
                     padding: EdgeInsets.symmetric(horizontal: 6, vertical: 4),
@@ -3813,174 +3937,99 @@ class _HomeScreenState extends State<HomeScreen> {
                       ],
                     ),
                   ),
-                )
-              else
-                InkWell(
-                  onTap: () => _showCreateFolderDialog(),
-                  borderRadius: BorderRadius.circular(8),
-                  child: const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.add_rounded,
-                          size: 14,
-                          color: Color(0xFF4F46E5),
-                        ),
-                        SizedBox(width: 2),
-                        Text(
-                          'Subfolder Baru',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: Color(0xFF4F46E5),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
                 ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          _buildSubfoldersGrid(displayedFolders),
-          const SizedBox(height: 20),
-        ],
-
-        // Notes Section
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Row(
-              children: [
-                Text(
-                  'CATATAN (${notes.length})',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: Color(0xFF94A3B8),
-                    letterSpacing: 0.8,
-                  ),
-                ),
-                if (notes.isNotEmpty && _currentFolderId == null) ...[
-                  const SizedBox(width: 6),
-                  const Text(
-                    '• Tanpa Folder',
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: Color(0xFF94A3B8),
-                    ),
-                  ),
-                ],
               ],
             ),
-            InkWell(
-              onTap: () => _openManageNotes(folderId: _currentFolderId),
-              borderRadius: BorderRadius.circular(8),
-              child: const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                child: Row(
+          ),
+        ),
+
+        if (notes.isEmpty)
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 90),
+            sliver: SliverToBoxAdapter(
+              child: Container(
+                padding: const EdgeInsets.all(24),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                ),
+                alignment: Alignment.center,
+                child: Column(
                   children: [
+                    const Icon(
+                      Icons.note_alt_outlined,
+                      size: 32,
+                      color: Color(0xFF94A3B8),
+                    ),
+                    const SizedBox(height: 8),
                     Text(
-                      'Lihat Semua',
-                      style: TextStyle(
-                        fontSize: 12,
+                      _currentFolderId != null
+                          ? 'Belum ada catatan di dalam folder ini'
+                          : 'Belum ada catatan di luar folder',
+                      style: const TextStyle(
+                        fontSize: 13,
                         fontWeight: FontWeight.w600,
-                        color: Color(0xFF4F46E5),
+                        color: Color(0xFF64748B),
                       ),
                     ),
-                    SizedBox(width: 4),
-                    Icon(
-                      Icons.arrow_forward_ios_rounded,
-                      size: 11,
-                      color: Color(0xFF4F46E5),
+                    const SizedBox(height: 4),
+                    const Text(
+                      'Tekan tombol Catatan di bawah untuk membuat catatan.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Color(0xFF94A3B8),
+                      ),
                     ),
                   ],
                 ),
               ),
             ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        if (notes.isEmpty)
-          Container(
-            padding: const EdgeInsets.all(24),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: const Color(0xFFE2E8F0)),
-            ),
-            alignment: Alignment.center,
-            child: Column(
-              children: [
-                const Icon(
-                  Icons.note_alt_outlined,
-                  size: 32,
-                  color: Color(0xFF94A3B8),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  _currentFolderId != null
-                      ? 'Belum ada catatan di dalam folder ini'
-                      : 'Belum ada catatan di luar folder',
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: Color(0xFF64748B),
-                  ),
-                ),
-                const SizedBox(height: 4),
-                const Text(
-                  'Tekan tombol Catatan di bawah untuk membuat catatan.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: Color(0xFF94A3B8),
-                  ),
-                ),
-              ],
-            ),
           )
         else
-          ...displayedNotes.map((note) {
-            final folder = _getFolderById(note.folderId);
-            final isFolderLocked = FolderUtils.isFolderOrAncestorLocked(note.folderId, _folders, currentFolderId: _currentFolderId);
-            final isLockedForDisplay = isFolderLocked;
-            final isSelected = _selectedNoteIds.contains(note.id);
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 90),
+            sliver: SliverList.builder(
+              itemCount: displayedNotes.length,
+              itemBuilder: (context, index) {
+                final note = displayedNotes[index];
+                final folder = _getFolderById(note.folderId);
+                final isSelected = _selectedNoteIds.contains(note.id);
 
-            if (_isSelectionMode) {
-              return NoteCard(
-                note: note,
-                folder: folder,
-                searchQuery: _searchQuery,
-                isFolderLocked: isLockedForDisplay,
-                isSelectionMode: true,
-                isSelected: isSelected,
-                onTap: () => _toggleNoteSelection(note.id),
-                onLongPress: () => _toggleNoteSelection(note.id),
-              );
-            }
+                if (_isSelectionMode) {
+                  return NoteCard(
+                    note: note,
+                    folder: folder,
+                    searchQuery: _searchQuery,
+                    isFolderLocked: isFolderLocked,
+                    isSelectionMode: true,
+                    isSelected: isSelected,
+                    onTap: () => _toggleNoteSelection(note.id),
+                    onLongPress: () => _toggleNoteSelection(note.id),
+                  );
+                }
 
-            return _buildDraggableNoteCard(
-              note: note,
-              folder: folder,
-              isFolderLocked: isLockedForDisplay,
-            );
-          }),
+                return _buildDraggableNoteCard(
+                  note: note,
+                  folder: folder,
+                  isFolderLocked: isFolderLocked,
+                );
+              },
+            ),
+          ),
       ],
     );
   }
 
-  /// Modern Grid cards for Subfolders with DragTarget & Draggable
-  Widget _buildSubfoldersGrid(List<FolderModel> subfolders) {
-    return LayoutBuilder(
+  /// Modern Lazy Sliver Grid cards for Subfolders with DragTarget & Draggable
+  Widget _buildSubfoldersSliverGrid(List<FolderModel> subfolders) {
+    return SliverLayoutBuilder(
       builder: (context, constraints) {
-        final crossAxisCount = constraints.maxWidth > 720
+        final crossAxisCount = constraints.crossAxisExtent > 720
             ? 4
-            : (constraints.maxWidth > 480 ? 3 : 2);
-        return GridView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
+            : (constraints.crossAxisExtent > 480 ? 3 : 2);
+        return SliverGrid.builder(
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: crossAxisCount,
             crossAxisSpacing: 10,
@@ -4383,13 +4432,19 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           ...matchedNotes.map((note) {
             final folder = _getFolderById(note.folderId);
-            final isFolderLocked = FolderUtils.isFolderOrAncestorLocked(note.folderId, _folders, currentFolderId: _currentFolderId);
+            final isFolderLocked = FolderUtils.isFolderOrAncestorLocked(
+              note.folderId,
+              _folders,
+              currentFolderId: _currentFolderId,
+              folderMap: _folderMap,
+            );
             final isLockedForDisplay = isFolderLocked;
             final folderPathStr = FolderUtils.getFolderPathString(
               note.folderId,
               _folders,
               separator: ' > ',
               rootLabel: 'Utama',
+              folderMap: _folderMap,
             );
             final isSelected = _selectedNoteIds.contains(note.id);
 
@@ -4424,6 +4479,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _folders,
       separator: ' > ',
       rootLabel: 'Folder Utama (Root)',
+      folderMap: _folderMap,
     );
     final noteCount = _folderNoteCountMap[folder.id] ?? 0;
     final subChildCount = _subfolderCountMap[folder.id] ?? 0;

@@ -7,6 +7,8 @@ import 'package:flutter_quill/quill_delta.dart';
 /// text alignments, lists (bullet, ordered, checkboxes), headers, blockquotes, code blocks,
 /// links, line-heights, and dividers across all Android devices and web.
 class HtmlDeltaConverter {
+  static final RegExp _stripTagsRegex = RegExp(r'<[^>]*>');
+
   /// Converts an HTML string into a well-formed Quill [Delta].
   static Delta htmlToDelta(String html) {
     if (html.trim().isEmpty) {
@@ -18,7 +20,7 @@ class HtmlDeltaConverter {
       return parser.parse();
     } catch (_) {
       // Fallback: strip tags and insert plain text
-      final plain = html.replaceAll(RegExp(r'<[^>]*>'), '');
+      final plain = html.replaceAll(_stripTagsRegex, '');
       final clean = _decodeHtmlEntities(plain);
       final d = Delta();
       if (clean.isNotEmpty) {
@@ -169,6 +171,44 @@ class _BlockContext {
 }
 
 class _HtmlToDeltaParser {
+  static final RegExp _commentsRegex = RegExp(r'<!--[\s\S]*?-->');
+  static final RegExp _styleTagRegex = RegExp(r'<style[\s\S]*?<\/style>', caseSensitive: false);
+  static final RegExp _scriptTagRegex = RegExp(r'<script[\s\S]*?<\/script>', caseSensitive: false);
+  static final RegExp _headTagRegex = RegExp(r'<head[\s\S]*?<\/head>', caseSensitive: false);
+  static final RegExp _metaTagRegex = RegExp(r'<meta[^>]*>', caseSensitive: false);
+  static final RegExp _linkTagRegex = RegExp(r'<link[^>]*>', caseSensitive: false);
+  static final RegExp _bodyTagRegex = RegExp(r'<body[^>]*>([\s\S]*?)<\/body>', caseSensitive: false);
+  static final RegExp _nonDigitDotRegex = RegExp(r'[^\d.]');
+  static final RegExp _quoteRegex = RegExp(r'''['"]''');
+  static final RegExp _rgbRegex = RegExp(r'rgba?\s*\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)');
+  static final RegExp _tokenRegex = RegExp(r'<(\/)?([a-zA-Z0-9\-]+)([^>]*)>|([^<]+)');
+  static final RegExp _attrRegex = RegExp(r'''([a-zA-Z0-9\-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))''');
+
+  static const Map<String, String> _namedColors = {
+    'black': '#000000',
+    'white': '#FFFFFF',
+    'red': '#EF4444',
+    'green': '#22C55E',
+    'blue': '#3B82F6',
+    'yellow': '#EAB308',
+    'orange': '#F97316',
+    'purple': '#A855F7',
+    'pink': '#EC4899',
+    'gray': '#6B7280',
+    'grey': '#6B7280',
+    'cyan': '#06B6D4',
+    'teal': '#14B8A6',
+    'indigo': '#6366F1',
+    'violet': '#8B5CF6',
+    'fuchsia': '#D946EF',
+    'rose': '#F43F5E',
+    'amber': '#F59E0B',
+    'emerald': '#10B981',
+    'sky': '#0EA5E9',
+    'slate': '#64748B',
+    'zinc': '#71717A',
+  };
+
   final String rawHtml;
   final List<Operation> _ops = [];
 
@@ -177,15 +217,15 @@ class _HtmlToDeltaParser {
   Delta parse() {
     // 1. Sanitize & clean HTML
     String cleanHtml = rawHtml
-        .replaceAll(RegExp(r'<!--[\s\S]*?-->'), '') // Remove comments
-        .replaceAll(RegExp(r'<style[\s\S]*?<\/style>', caseSensitive: false), '') // Remove styles
-        .replaceAll(RegExp(r'<script[\s\S]*?<\/script>', caseSensitive: false), '') // Remove scripts
-        .replaceAll(RegExp(r'<head[\s\S]*?<\/head>', caseSensitive: false), '') // Remove head
-        .replaceAll(RegExp(r'<meta[^>]*>', caseSensitive: false), '')
-        .replaceAll(RegExp(r'<link[^>]*>', caseSensitive: false), '');
+        .replaceAll(_commentsRegex, '') // Remove comments
+        .replaceAll(_styleTagRegex, '') // Remove styles
+        .replaceAll(_scriptTagRegex, '') // Remove scripts
+        .replaceAll(_headTagRegex, '') // Remove head
+        .replaceAll(_metaTagRegex, '')
+        .replaceAll(_linkTagRegex, '');
 
     // Extract body if present
-    final bodyMatch = RegExp(r'<body[^>]*>([\s\S]*?)<\/body>', caseSensitive: false).firstMatch(cleanHtml);
+    final bodyMatch = _bodyTagRegex.firstMatch(cleanHtml);
     if (bodyMatch != null) {
       cleanHtml = bodyMatch.group(1)!;
     }
@@ -414,7 +454,7 @@ class _HtmlToDeltaParser {
       }
       final lineHeight = cssMap['line-height'];
       if (lineHeight != null) {
-        final lh = double.tryParse(lineHeight.replaceAll(RegExp(r'[^\d.]'), ''));
+        final lh = double.tryParse(lineHeight.replaceAll(_nonDigitDotRegex, ''));
         if (lh != null) {
           b = b.copyWith(lineHeight: lh.toStringAsFixed(1));
         }
@@ -486,7 +526,7 @@ class _HtmlToDeltaParser {
     // Font Family
     final fontFam = cssMap['font-family'];
     if (fontFam != null && fontFam.isNotEmpty) {
-      final clean = fontFam.split(',').first.replaceAll(RegExp(r'''['"]'''), '').trim();
+      final clean = fontFam.split(',').first.replaceAll(_quoteRegex, '').trim();
       if (clean.toLowerCase().contains('mono') || clean.toLowerCase().contains('courier') || clean.toLowerCase().contains('consolas')) {
         s = s.copyWith(code: true);
       } else if (clean.isNotEmpty) {
@@ -534,7 +574,7 @@ class _HtmlToDeltaParser {
     }
 
     // rgb(r, g, b) or rgba(r, g, b, a)
-    final rgbMatch = RegExp(r'rgba?\s*\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)').firstMatch(str);
+    final rgbMatch = _rgbRegex.firstMatch(str);
     if (rgbMatch != null) {
       final r = int.parse(rgbMatch.group(1)!).clamp(0, 255);
       final g = int.parse(rgbMatch.group(2)!).clamp(0, 255);
@@ -542,34 +582,8 @@ class _HtmlToDeltaParser {
       return '#${r.toRadixString(16).padLeft(2, '0')}${g.toRadixString(16).padLeft(2, '0')}${b.toRadixString(16).padLeft(2, '0')}'.toUpperCase();
     }
 
-    // Standard HTML color names
-    final namedColors = {
-      'black': '#000000',
-      'white': '#FFFFFF',
-      'red': '#EF4444',
-      'green': '#22C55E',
-      'blue': '#3B82F6',
-      'yellow': '#EAB308',
-      'orange': '#F97316',
-      'purple': '#A855F7',
-      'pink': '#EC4899',
-      'gray': '#6B7280',
-      'grey': '#6B7280',
-      'cyan': '#06B6D4',
-      'teal': '#14B8A6',
-      'indigo': '#6366F1',
-      'violet': '#8B5CF6',
-      'fuchsia': '#D946EF',
-      'rose': '#F43F5E',
-      'amber': '#F59E0B',
-      'emerald': '#10B981',
-      'sky': '#0EA5E9',
-      'slate': '#64748B',
-      'zinc': '#71717A',
-    };
-
-    if (namedColors.containsKey(str)) {
-      return namedColors[str];
+    if (_namedColors.containsKey(str)) {
+      return _namedColors[str];
     }
 
     return null;
@@ -591,7 +605,7 @@ class _HtmlToDeltaParser {
         str.endsWith('dp') ||
         str.endsWith('em') ||
         str.endsWith('rem')) {
-      final numVal = double.tryParse(str.replaceAll(RegExp(r'[^\d.]'), ''));
+      final numVal = double.tryParse(str.replaceAll(_nonDigitDotRegex, ''));
       if (numVal != null) {
         if (str.endsWith('em') || str.endsWith('rem')) {
           final px = numVal * 16.0;
@@ -620,8 +634,7 @@ class _HtmlToDeltaParser {
 
   List<_HtmlToken> _tokenize(String html) {
     final tokens = <_HtmlToken>[];
-    final regex = RegExp(r'<(\/)?([a-zA-Z0-9\-]+)([^>]*)>|([^<]+)');
-    final matches = regex.allMatches(html);
+    final matches = _tokenRegex.allMatches(html);
 
     for (final match in matches) {
       final isClosing = match.group(1) == '/';
@@ -657,8 +670,7 @@ class _HtmlToDeltaParser {
 
   static Map<String, String> _parseAttributes(String raw) {
     final attrs = <String, String>{};
-    final regex = RegExp(r'''([a-zA-Z0-9\-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))''');
-    final matches = regex.allMatches(raw);
+    final matches = _attrRegex.allMatches(raw);
     for (final m in matches) {
       final key = m.group(1)!.toLowerCase();
       final value = m.group(2) ?? m.group(3) ?? m.group(4) ?? '';
@@ -903,8 +915,12 @@ class _DeltaToHtmlConverter {
 // HTML ENTITIES UTILITIES
 // ---------------------------------------------------------------------------
 
+final RegExp _decimalEntityRegex = RegExp(r'&#(\d+);');
+final RegExp _hexEntityRegex = RegExp(r'&#x([0-9a-fA-F]+);');
+
 String _decodeHtmlEntities(String text) {
   var s = text;
+  if (!s.contains('&')) return s;
   s = s.replaceAll('&nbsp;', ' ');
   s = s.replaceAll('&amp;', '&');
   s = s.replaceAll('&lt;', '<');
@@ -914,24 +930,26 @@ String _decodeHtmlEntities(String text) {
   s = s.replaceAll('&apos;', "'");
 
   // Numeric decimal &#123;
-  s = s.replaceAllMapped(RegExp(r'&#(\d+);'), (match) {
-    try {
-      final code = int.parse(match.group(1)!);
-      return String.fromCharCode(code);
-    } catch (_) {
-      return match.group(0)!;
-    }
-  });
+  if (s.contains('&#')) {
+    s = s.replaceAllMapped(_decimalEntityRegex, (match) {
+      try {
+        final code = int.parse(match.group(1)!);
+        return String.fromCharCode(code);
+      } catch (_) {
+        return match.group(0)!;
+      }
+    });
 
-  // Numeric hex &#x1f600;
-  s = s.replaceAllMapped(RegExp(r'&#x([0-9a-fA-F]+);'), (match) {
-    try {
-      final code = int.parse(match.group(1)!, radix: 16);
-      return String.fromCharCode(code);
-    } catch (_) {
-      return match.group(0)!;
-    }
-  });
+    // Numeric hex &#x1f600;
+    s = s.replaceAllMapped(_hexEntityRegex, (match) {
+      try {
+        final code = int.parse(match.group(1)!, radix: 16);
+        return String.fromCharCode(code);
+      } catch (_) {
+        return match.group(0)!;
+      }
+    });
+  }
 
   return s;
 }

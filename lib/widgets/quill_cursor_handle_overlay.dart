@@ -40,7 +40,7 @@ class _QuillCursorHandleOverlayState extends State<QuillCursorHandleOverlay>
   Timer? _fadeTimer;
   bool _isDragging = false;
   bool _isVisible = false;
-  Offset? _caretBottomPosition;
+  final ValueNotifier<Offset?> _caretPositionNotifier = ValueNotifier<Offset?>(null);
   double _caretHeight = 20.0;
   Offset _dragStartTouchOffset = Offset.zero;
   late AnimationController _fadeController;
@@ -110,6 +110,7 @@ class _QuillCursorHandleOverlayState extends State<QuillCursorHandleOverlay>
     CustomTouchTextSelectionControls.suppressedNotifier.removeListener(_onSuppressionChanged);
     _fadeTimer?.cancel();
     _fadeController.dispose();
+    _caretPositionNotifier.dispose();
     widget.controller.removeListener(_onEditorChanged);
     widget.focusNode.removeListener(_onFocusChanged);
     widget.scrollController?.removeListener(_onScrollChanged);
@@ -217,13 +218,15 @@ class _QuillCursorHandleOverlayState extends State<QuillCursorHandleOverlay>
         Offset(caretRect.left + (caretRect.width / 2), caretRect.bottom),
       );
 
-      setState(() {
-        _caretBottomPosition = caretGlobal;
-        _caretHeight = caretRect.height > 0 ? caretRect.height : 20.0;
-        _activeLineTop = caretRect.top;
-        _activeLineBottom = caretRect.bottom;
-        _activeLineCenterY = caretRect.top + (caretRect.height / 2);
-      });
+      _caretHeight = caretRect.height > 0 ? caretRect.height : 20.0;
+      _activeLineTop = caretRect.top;
+      _activeLineBottom = caretRect.bottom;
+      _activeLineCenterY = caretRect.top + (caretRect.height / 2);
+
+      final prev = _caretPositionNotifier.value;
+      if (prev == null || (prev - caretGlobal).distance > 0.4) {
+        _caretPositionNotifier.value = caretGlobal;
+      }
     } catch (_) {
       // Handle transient layout phases safely
     }
@@ -301,8 +304,9 @@ class _QuillCursorHandleOverlayState extends State<QuillCursorHandleOverlay>
     _fadeController.value = 1.0;
     _updateCaretPosition();
 
-    if (_caretBottomPosition != null) {
-      _dragStartTouchOffset = details.globalPosition - _caretBottomPosition!;
+    final caretBottomPos = _caretPositionNotifier.value;
+    if (caretBottomPos != null) {
+      _dragStartTouchOffset = details.globalPosition - caretBottomPos;
     } else {
       _dragStartTouchOffset = const Offset(0.0, 20.0);
     }
@@ -367,9 +371,10 @@ class _QuillCursorHandleOverlayState extends State<QuillCursorHandleOverlay>
       final caretGlobal = renderEditor.localToGlobal(
         Offset(newCaretRect.left + (newCaretRect.width / 2), newCaretRect.bottom),
       );
-      setState(() {
-        _caretBottomPosition = caretGlobal;
-      });
+      final prev = _caretPositionNotifier.value;
+      if (prev == null || (prev - caretGlobal).distance > 0.4) {
+        _caretPositionNotifier.value = caretGlobal;
+      }
     } catch (_) {}
 
     // Auto-scroll vertically if dragged near top/bottom viewport edge and content is scrollable
@@ -413,53 +418,63 @@ class _QuillCursorHandleOverlayState extends State<QuillCursorHandleOverlay>
     final handleColor = theme.textSelectionTheme.selectionHandleColor ??
         theme.colorScheme.primary;
 
-    return OverlayPortal(
-      controller: _overlayController,
-      overlayChildBuilder: (context) {
-        if (_caretBottomPosition == null || CustomTouchTextSelectionControls.isSuppressed) {
-          return const SizedBox.shrink();
-        }
-
-        return Positioned(
-          left: _caretBottomPosition!.dx - 24.0, // Center 48px hit area at caret X
-          top: _caretBottomPosition!.dy - 1.0,  // Pin tip directly touching caret bottom
-          child: FadeTransition(
-            opacity: _fadeAnimation,
-            child: GestureDetector(
-              key: const Key('quill_cursor_teardrop_handle'),
-              behavior: HitTestBehavior.opaque,
-              onPanStart: _onPanStart,
-              onPanUpdate: _onPanUpdate,
-              onPanEnd: _onPanEnd,
-              onPanCancel: _onPanCancel,
-              onTap: () {
-                _showHandle();
-                HapticFeedback.selectionClick();
-                final rawEditorState =
-                    widget.editorKey.currentState?.editableTextKey.currentState;
-                if (rawEditorState != null) {
-                  rawEditorState.showToolbar();
-                }
-              },
+    final handleWidget = FadeTransition(
+      opacity: _fadeAnimation,
+      child: GestureDetector(
+        key: const Key('quill_cursor_teardrop_handle'),
+        behavior: HitTestBehavior.opaque,
+        onPanStart: _onPanStart,
+        onPanUpdate: _onPanUpdate,
+        onPanEnd: _onPanEnd,
+        onPanCancel: _onPanCancel,
+        onTap: () {
+          _showHandle();
+          HapticFeedback.selectionClick();
+          final rawEditorState =
+              widget.editorKey.currentState?.editableTextKey.currentState;
+          if (rawEditorState != null) {
+            rawEditorState.showToolbar();
+          }
+        },
+        child: SizedBox(
+          width: 48.0,
+          height: 48.0,
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: RepaintBoundary(
               child: SizedBox(
-                width: 48.0,
-                height: 48.0,
-                child: Align(
-                  alignment: Alignment.topCenter,
-                  child: SizedBox(
-                    width: 28.0,
-                    height: 30.0,
-                    child: CustomPaint(
-                      painter: TeardropHandlePainter(
-                        color: handleColor,
-                        type: TextSelectionHandleType.collapsed,
-                      ),
-                    ),
+                width: 28.0,
+                height: 30.0,
+                child: CustomPaint(
+                  painter: TeardropHandlePainter(
+                    color: handleColor,
+                    type: TextSelectionHandleType.collapsed,
                   ),
                 ),
               ),
             ),
           ),
+        ),
+      ),
+    );
+
+    return OverlayPortal(
+      controller: _overlayController,
+      overlayChildBuilder: (context) {
+        return ValueListenableBuilder<Offset?>(
+          valueListenable: _caretPositionNotifier,
+          builder: (context, caretPos, child) {
+            if (caretPos == null || CustomTouchTextSelectionControls.isSuppressed) {
+              return const SizedBox.shrink();
+            }
+
+            return Positioned(
+              left: caretPos.dx - 24.0, // Center 48px hit area at caret X
+              top: caretPos.dy - 1.0,  // Pin tip directly touching caret bottom
+              child: child!,
+            );
+          },
+          child: handleWidget,
         );
       },
       child: Listener(

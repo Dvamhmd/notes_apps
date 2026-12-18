@@ -386,15 +386,17 @@ class IqResultScreen extends StatelessWidget {
           ),
           const SizedBox(height: 16),
           Center(
-            child: SizedBox(
-              width: 280,
-              height: 240,
-              child: CustomPaint(
-                painter: _CognitiveRadarPainter(
-                  values: values,
-                  labels: labels,
-                  fillColor: const Color(0xFF4F46E5).withValues(alpha: 0.25),
-                  strokeColor: const Color(0xFF4F46E5),
+            child: RepaintBoundary(
+              child: SizedBox(
+                width: 280,
+                height: 240,
+                child: CustomPaint(
+                  painter: _CognitiveRadarPainter(
+                    values: values,
+                    labels: labels,
+                    fillColor: const Color(0xFF4F46E5).withValues(alpha: 0.25),
+                    strokeColor: const Color(0xFF4F46E5),
+                  ),
                 ),
               ),
             ),

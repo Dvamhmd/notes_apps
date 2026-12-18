@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../models/iq_test_model.dart';
 
@@ -19,23 +20,25 @@ class IqDiagramWidget extends StatelessWidget {
       return const SizedBox.shrink();
     }
 
-    return Container(
-      margin: const EdgeInsets.symmetric(vertical: 14),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF8FAFC),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF0F172A).withValues(alpha: 0.03),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Center(
-        child: _buildDiagramContent(),
+    return RepaintBoundary(
+      child: Container(
+        margin: const EdgeInsets.symmetric(vertical: 14),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF8FAFC),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: const Color(0xFFE2E8F0)),
+          boxShadow: [
+            BoxShadow(
+              color: const Color(0xFF0F172A).withValues(alpha: 0.03),
+              blurRadius: 8,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        child: Center(
+          child: _buildDiagramContent(),
+        ),
       ),
     );
   }
@@ -688,11 +691,13 @@ class IqGlyphBox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: size,
-      height: size,
-      child: CustomPaint(
-        painter: _IqGlyphPainter(spec: spec),
+    return RepaintBoundary(
+      child: SizedBox(
+        width: size,
+        height: size,
+        child: CustomPaint(
+          painter: _IqGlyphPainter(spec: spec),
+        ),
       ),
     );
   }
@@ -1124,7 +1129,8 @@ class _IqGlyphPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _IqGlyphPainter oldDelegate) => true;
+  bool shouldRepaint(covariant _IqGlyphPainter oldDelegate) =>
+      !identical(oldDelegate.spec, spec) && !mapEquals(oldDelegate.spec, spec);
 }
 
 /// Box topologi (CFIT Conditions): menggambar 2–3 bangun beririsan dan titik posisi.
@@ -1140,11 +1146,13 @@ class IqTopologyBox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: size,
-      height: size,
-      child: CustomPaint(
-        painter: _IqTopologyPainter(spec: spec),
+    return RepaintBoundary(
+      child: SizedBox(
+        width: size,
+        height: size,
+        child: CustomPaint(
+          painter: _IqTopologyPainter(spec: spec),
+        ),
       ),
     );
   }
@@ -1202,7 +1210,8 @@ class _IqTopologyPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _IqTopologyPainter oldDelegate) => true;
+  bool shouldRepaint(covariant _IqTopologyPainter oldDelegate) =>
+      !identical(oldDelegate.spec, spec) && !mapEquals(oldDelegate.spec, spec);
 }
 
 class _BalanceBeamFramePainter extends CustomPainter {

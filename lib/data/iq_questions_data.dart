@@ -68,8 +68,9 @@ class IqQuestionsData {
 
   /// Bank 100 Soal Universal (Culture-Fair Fluid Intelligence):
   /// 20 soal per kategori (5 tingkat kesulitan: b = -1.50 s/d +2.30) untuk CAT presisi tinggi.
-  static List<IqQuestion> getAllQuestionsPool() {
-    return [
+  static List<IqQuestion> getAllQuestionsPool() => _allQuestionsPool;
+
+  static const List<IqQuestion> _allQuestionsPool = [
       // =======================================================================
       // 1. MATRIKS POLA ABSTRAK - RAVEN PROGRESSIVE MATRICES (15 Soal)
       // =======================================================================
@@ -4435,5 +4436,4 @@ class IqQuestionsData {
             'Karena A hanya boleh di slot 2 atau 3 dan B tepat di kanannya:\n• Jika A=2, B=3 → tersisa {1,4}, sehingga C=1 dan D=4 [C,A,B,D].\n• Jika A=3, B=4 → tersisa {1,2}, sehingga C=1 dan D=2 [C,D,A,B].\nPada kedua susunan valid tersebut, Slot 1 SELALU ditempati oleh C.',
       ),
     ];
-  }
 }
