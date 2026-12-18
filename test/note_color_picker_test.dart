@@ -37,11 +37,20 @@ void main() {
     expect(find.byTooltip('Orange'), findsOneWidget);
     expect(find.text('Warna Custom'), findsNothing);
 
-    // Open custom color creator
+    // Open custom color creator via + button (switches to Custom tab)
     await tester.tap(find.byTooltip('Tambah Warna Custom'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Buat Warna Custom'), findsOneWidget);
+    expect(find.byKey(const Key('hsv_sv_box')), findsOneWidget);
+    expect(find.byKey(const Key('hsv_hue_bar')), findsOneWidget);
+    expect(find.byKey(const Key('custom_color_preview')), findsOneWidget);
+    expect(find.text('Preview Teks'), findsOneWidget);
+
+    // Drag hue bar & SV box to confirm HSV interactive selection updates preview/hex
+    await tester.drag(find.byKey(const Key('hsv_hue_bar')), const Offset(80, 0));
+    await tester.pumpAndSettle();
+    await tester.drag(find.byKey(const Key('hsv_sv_box')), const Offset(-40, 30));
+    await tester.pumpAndSettle();
 
     // Enter a custom hex color
     final hexField = find.byType(TextField);

@@ -1628,9 +1628,10 @@ class _NoteColorPickerSheet extends StatefulWidget {
 
 class _NoteColorPickerSheetState extends State<_NoteColorPickerSheet> {
   late List<Color> _customColors;
+  late HSVColor _hsvColor;
   late Color _pendingColor;
   late TextEditingController _hexController;
-  bool _showCustomCreator = false;
+  int _activeTab = 0; // 0 = Palette, 1 = Custom
 
   @override
   void initState() {
@@ -1639,8 +1640,9 @@ class _NoteColorPickerSheetState extends State<_NoteColorPickerSheet> {
     final isDefaultBlack =
         widget.currentColor.toARGB32() == widget.baseColors.first.toARGB32();
     _pendingColor = isDefaultBlack
-        ? const Color(0xFF4F46E5)
+        ? const Color(0xFFE38B37)
         : widget.currentColor.withAlpha(0xFF);
+    _hsvColor = HSVColor.fromColor(_pendingColor);
     _hexController = TextEditingController(text: _toHex(_pendingColor));
   }
 
@@ -1654,19 +1656,18 @@ class _NoteColorPickerSheetState extends State<_NoteColorPickerSheet> {
     return '#${color.toARGB32().toRadixString(16).substring(2).toUpperCase()}';
   }
 
-  void _updatePendingColor(Color color, {bool syncHexField = true}) {
-    final normalized = color.withAlpha(0xFF);
+  void _updateFromHsv(HSVColor nextHsv) {
+    final normalized = nextHsv.toColor().withAlpha(0xFF);
     setState(() {
+      _hsvColor = nextHsv;
       _pendingColor = normalized;
     });
-    if (syncHexField) {
-      final hex = _toHex(normalized);
-      if (_hexController.text != hex) {
-        _hexController.value = TextEditingValue(
-          text: hex,
-          selection: TextSelection.collapsed(offset: hex.length),
-        );
-      }
+    final hex = _toHex(normalized);
+    if (_hexController.text != hex) {
+      _hexController.value = TextEditingValue(
+        text: hex,
+        selection: TextSelection.collapsed(offset: hex.length),
+      );
     }
   }
 
@@ -1675,7 +1676,11 @@ class _NoteColorPickerSheetState extends State<_NoteColorPickerSheet> {
     if (cleaned.length == 6) {
       final parsed = int.tryParse('FF$cleaned', radix: 16);
       if (parsed != null) {
-        _updatePendingColor(Color(parsed), syncHexField: false);
+        final color = Color(parsed).withAlpha(0xFF);
+        setState(() {
+          _pendingColor = color;
+          _hsvColor = HSVColor.fromColor(color);
+        });
       }
     }
   }
@@ -1709,7 +1714,7 @@ class _NoteColorPickerSheetState extends State<_NoteColorPickerSheet> {
       child: Padding(
         padding: EdgeInsets.only(bottom: bottomInset),
         child: SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1724,187 +1729,209 @@ class _NoteColorPickerSheetState extends State<_NoteColorPickerSheet> {
                   ),
                 ),
               ),
-              const SizedBox(height: 16),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text(
-                    'Warna Teks',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                      color: Color(0xFF1E293B),
-                    ),
-                  ),
-                  TextButton.icon(
-                    onPressed: () {
-                      setState(() {
-                        _showCustomCreator = !_showCustomCreator;
-                      });
-                    },
-                    icon: Icon(
-                      _showCustomCreator
-                          ? Icons.close_rounded
-                          : Icons.add_circle_outline_rounded,
-                      size: 17,
-                      color: const Color(0xFF4F46E5),
-                    ),
-                    label: Text(
-                      _showCustomCreator ? 'Tutup' : 'Tambah Warna',
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
-                        color: Color(0xFF4F46E5),
-                      ),
-                    ),
-                    style: TextButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
-                      ),
-                      visualDensity: VisualDensity.compact,
-                    ),
-                  ),
-                ],
-              ),
               const SizedBox(height: 12),
               const Text(
-                'Pilihan Utama',
+                'Warna Teks',
                 style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: Color(0xFF64748B),
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFF1E293B),
                 ),
               ),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 12,
-                runSpacing: 12,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  ...List.generate(widget.baseColors.length, (i) {
-                    final color = widget.baseColors[i];
-                    final label = i < widget.baseColorNames.length
-                        ? widget.baseColorNames[i]
-                        : _toHex(color);
-                    return Tooltip(
-                      message: label,
-                      child: _buildColorCircle(
-                        color: color,
-                        isSelected:
-                            widget.currentColor.toARGB32() == color.toARGB32(),
-                        onTap: () => widget.onSelectColor(color),
-                      ),
-                    );
-                  }),
-                  Tooltip(
-                    message: 'Tambah Warna Custom',
-                    child: InkWell(
-                      onTap: () {
-                        setState(() {
-                          _showCustomCreator = !_showCustomCreator;
-                        });
-                      },
-                      borderRadius: BorderRadius.circular(21),
-                      child: Container(
-                        width: 42,
-                        height: 42,
-                        decoration: BoxDecoration(
-                          color: _showCustomCreator
-                              ? const Color(0xFFEEF2FF)
-                              : const Color(0xFFF8FAFC),
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: _showCustomCreator
-                                ? const Color(0xFF4F46E5)
-                                : const Color(0xFFCBD5E1),
-                            width: 1.5,
-                          ),
-                        ),
-                        child: Icon(
-                          _showCustomCreator
-                              ? Icons.tune_rounded
-                              : Icons.add_rounded,
-                          color: const Color(0xFF4F46E5),
-                          size: 22,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              if (_customColors.isNotEmpty) ...[
-                const SizedBox(height: 16),
-                const Text(
-                  'Warna Custom',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: Color(0xFF64748B),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 12,
-                  runSpacing: 12,
-                  children: _customColors.map((color) {
-                    final isSelected =
-                        widget.currentColor.toARGB32() == color.toARGB32();
-                    return Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        Tooltip(
-                          message: _toHex(color),
-                          child: _buildColorCircle(
-                            color: color,
-                            isSelected: isSelected,
-                            onTap: () => widget.onSelectColor(color),
-                          ),
-                        ),
-                        Positioned(
-                          top: -4,
-                          right: -4,
-                          child: GestureDetector(
-                            onTap: () => _handleRemoveCustom(color),
-                            child: Container(
-                              width: 18,
-                              height: 18,
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                  color: const Color(0xFFCBD5E1),
-                                  width: 1,
-                                ),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: Colors.black.withValues(alpha: 0.12),
-                                    blurRadius: 2,
-                                  ),
-                                ],
-                              ),
-                              child: const Icon(
-                                Icons.close_rounded,
-                                size: 11,
-                                color: Color(0xFF475569),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    );
-                  }).toList(),
-                ),
-              ],
-              if (_showCustomCreator) ...[
-                const SizedBox(height: 16),
-                _buildCustomCreatorCard(),
-              ],
-              const SizedBox(height: 12),
+              const SizedBox(height: 8),
+              _buildTabBar(),
+              const SizedBox(height: 16),
+              if (_activeTab == 0)
+                _buildPaletteTab()
+              else
+                _buildCustomTab(),
+              const SizedBox(height: 8),
             ],
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildTabBar() {
+    return Container(
+      decoration: const BoxDecoration(
+        border: Border(
+          bottom: BorderSide(color: Color(0xFFE2E8F0), width: 1),
+        ),
+      ),
+      child: Row(
+        children: [
+          _buildTabItem(label: 'Palette', index: 0),
+          _buildTabItem(label: 'Custom', index: 1),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTabItem({required String label, required int index}) {
+    final isSelected = _activeTab == index;
+    return Expanded(
+      child: InkWell(
+        onTap: () {
+          setState(() {
+            _activeTab = index;
+          });
+        },
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          decoration: BoxDecoration(
+            border: Border(
+              bottom: BorderSide(
+                color: isSelected ? const Color(0xFF1E293B) : Colors.transparent,
+                width: 2,
+              ),
+            ),
+          ),
+          child: Text(
+            label,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+              color: isSelected
+                  ? const Color(0xFF1E293B)
+                  : const Color(0xFF64748B),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPaletteTab() {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Pilihan Utama',
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: Color(0xFF64748B),
+          ),
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            ...List.generate(widget.baseColors.length, (i) {
+              final color = widget.baseColors[i];
+              final label = i < widget.baseColorNames.length
+                  ? widget.baseColorNames[i]
+                  : _toHex(color);
+              return Tooltip(
+                message: label,
+                child: _buildColorCircle(
+                  color: color,
+                  isSelected:
+                      widget.currentColor.toARGB32() == color.toARGB32(),
+                  onTap: () => widget.onSelectColor(color),
+                ),
+              );
+            }),
+            Tooltip(
+              message: 'Tambah Warna Custom',
+              child: InkWell(
+                onTap: () {
+                  setState(() {
+                    _activeTab = 1;
+                  });
+                },
+                borderRadius: BorderRadius.circular(21),
+                child: Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF8FAFC),
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: const Color(0xFFCBD5E1),
+                      width: 1.5,
+                    ),
+                  ),
+                  child: const Icon(
+                    Icons.add_rounded,
+                    color: Color(0xFF4F46E5),
+                    size: 22,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+        if (_customColors.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          const Text(
+            'Warna Custom',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: Color(0xFF64748B),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            children: _customColors.map((color) {
+              final isSelected =
+                  widget.currentColor.toARGB32() == color.toARGB32();
+              return Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Tooltip(
+                    message: _toHex(color),
+                    child: _buildColorCircle(
+                      color: color,
+                      isSelected: isSelected,
+                      onTap: () => widget.onSelectColor(color),
+                    ),
+                  ),
+                  Positioned(
+                    top: -4,
+                    right: -4,
+                    child: GestureDetector(
+                      onTap: () => _handleRemoveCustom(color),
+                      child: Container(
+                        width: 18,
+                        height: 18,
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: const Color(0xFFCBD5E1),
+                            width: 1,
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.12),
+                              blurRadius: 2,
+                            ),
+                          ],
+                        ),
+                        child: const Icon(
+                          Icons.close_rounded,
+                          size: 11,
+                          color: Color(0xFF475569),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            }).toList(),
+          ),
+        ],
+      ],
     );
   }
 
@@ -1947,164 +1974,268 @@ class _NoteColorPickerSheetState extends State<_NoteColorPickerSheet> {
     );
   }
 
-  Widget _buildCustomCreatorCard() {
-    final argb = _pendingColor.toARGB32();
-    final r = (argb >> 16) & 0xFF;
-    final g = (argb >> 8) & 0xFF;
-    final b = argb & 0xFF;
+  Widget _buildCustomTab() {
+    final pureHueColor =
+        HSVColor.fromAHSV(1.0, _hsvColor.hue, 1.0, 1.0).toColor();
 
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF8FAFC),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 30,
-                height: 30,
-                decoration: BoxDecoration(
-                  color: _pendingColor,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: const Color(0xFFCBD5E1)),
-                ),
-              ),
-              const SizedBox(width: 10),
-              const Expanded(
-                child: Text(
-                  'Buat Warna Custom',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: Color(0xFF334155),
-                  ),
-                ),
-              ),
-              SizedBox(
-                width: 96,
-                child: TextField(
-                  controller: _hexController,
-                  onChanged: _onHexChanged,
-                  maxLength: 7,
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: Color(0xFF1E293B),
-                  ),
-                  decoration: InputDecoration(
-                    counterText: '',
-                    isDense: true,
-                    hintText: '#4F46E5',
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 8,
-                    ),
-                    filled: true,
-                    fillColor: Colors.white,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: const BorderSide(color: Color(0xFF4F46E5)),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          _buildRgbSlider('R', r, const Color(0xFFEF4444), (val) {
-            _updatePendingColor(Color.fromARGB(255, val.toInt(), g, b));
-          }),
-          _buildRgbSlider('G', g, const Color(0xFF10B981), (val) {
-            _updatePendingColor(Color.fromARGB(255, r, val.toInt(), b));
-          }),
-          _buildRgbSlider('B', b, const Color(0xFF3B82F6), (val) {
-            _updatePendingColor(Color.fromARGB(255, r, g, val.toInt()));
-          }),
-          const SizedBox(height: 10),
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton.icon(
-              onPressed: _handleAddAndApply,
-              icon: const Icon(Icons.add_rounded, size: 18),
-              label: const Text(
-                'Tambah & Gunakan Warna',
-                style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-              ),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF4F46E5),
-                foregroundColor: Colors.white,
-                elevation: 0,
-                padding: const EdgeInsets.symmetric(vertical: 11),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildRgbSlider(
-    String label,
-    int value,
-    Color activeColor,
-    ValueChanged<double> onChanged,
-  ) {
-    return Row(
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SizedBox(
-          width: 16,
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              color: activeColor,
-            ),
-          ),
+        // 1. 2D Saturation-Value Gradient Box (Photoshop-style)
+        LayoutBuilder(
+          builder: (context, constraints) {
+            const double boxHeight = 190;
+            final double boxWidth = constraints.maxWidth;
+            final double thumbX =
+                (_hsvColor.saturation * boxWidth).clamp(0.0, boxWidth);
+            final double thumbY =
+                ((1.0 - _hsvColor.value) * boxHeight).clamp(0.0, boxHeight);
+
+            void updateSv(Offset localPos) {
+              final s = (localPos.dx / boxWidth).clamp(0.0, 1.0);
+              final v = (1.0 - (localPos.dy / boxHeight)).clamp(0.0, 1.0);
+              _updateFromHsv(_hsvColor.withSaturation(s).withValue(v));
+            }
+
+            return GestureDetector(
+              key: const Key('hsv_sv_box'),
+              onPanDown: (details) => updateSv(details.localPosition),
+              onPanUpdate: (details) => updateSv(details.localPosition),
+              onTapDown: (details) => updateSv(details.localPosition),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: SizedBox(
+                  width: boxWidth,
+                  height: boxHeight,
+                  child: Stack(
+                    children: [
+                      Positioned.fill(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: [Colors.white, pureHueColor],
+                            ),
+                          ),
+                        ),
+                      ),
+                      const Positioned.fill(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [Colors.transparent, Colors.black],
+                            ),
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        left: (thumbX - 11).clamp(0.0, boxWidth - 22),
+                        top: (thumbY - 11).clamp(0.0, boxHeight - 22),
+                        child: IgnorePointer(
+                          child: Container(
+                            width: 22,
+                            height: 22,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: _pendingColor,
+                              border: Border.all(color: Colors.white, width: 3),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.45),
+                                  blurRadius: 4,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
         ),
-        Expanded(
-          child: SliderTheme(
-            data: SliderTheme.of(context).copyWith(
-              activeTrackColor: activeColor,
-              inactiveTrackColor: const Color(0xFFCBD5E1),
-              thumbColor: activeColor,
-              trackHeight: 3,
-              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
-              overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
-            ),
-            child: Slider(
-              value: value.toDouble(),
-              min: 0,
-              max: 255,
-              onChanged: onChanged,
-            ),
-          ),
+        const SizedBox(height: 14),
+
+        // 2. Horizontal Rainbow Hue Slider
+        LayoutBuilder(
+          builder: (context, constraints) {
+            const double barHeight = 26;
+            const double thumbSize = 22;
+            final double barWidth = constraints.maxWidth;
+            final double thumbX = ((_hsvColor.hue / 360.0) *
+                    (barWidth - thumbSize))
+                .clamp(0.0, barWidth - thumbSize);
+
+            void updateHue(Offset localPos) {
+              final usable = (barWidth - thumbSize).clamp(1.0, double.infinity);
+              final ratio =
+                  ((localPos.dx - thumbSize / 2) / usable).clamp(0.0, 1.0);
+              _updateFromHsv(_hsvColor.withHue(ratio * 360.0));
+            }
+
+            return GestureDetector(
+              key: const Key('hsv_hue_bar'),
+              onPanDown: (details) => updateHue(details.localPosition),
+              onPanUpdate: (details) => updateHue(details.localPosition),
+              onTapDown: (details) => updateHue(details.localPosition),
+              child: Container(
+                width: barWidth,
+                height: barHeight,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(13),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                  gradient: const LinearGradient(
+                    colors: [
+                      Color(0xFFFF0000),
+                      Color(0xFFFFFF00),
+                      Color(0xFF00FF00),
+                      Color(0xFF00FFFF),
+                      Color(0xFF0000FF),
+                      Color(0xFFFF00FF),
+                      Color(0xFFFF0000),
+                    ],
+                  ),
+                ),
+                child: Stack(
+                  alignment: Alignment.centerLeft,
+                  children: [
+                    Positioned(
+                      left: thumbX,
+                      child: IgnorePointer(
+                        child: Container(
+                          width: thumbSize,
+                          height: thumbSize,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: pureHueColor,
+                            border: Border.all(color: Colors.white, width: 3),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.4),
+                                blurRadius: 3,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
         ),
+        const SizedBox(height: 14),
+
+        // 3. Preview Warna Dipilih + Hex Input
+        Row(
+          children: [
+            Expanded(
+              child: Container(
+                height: 44,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF8FAFC),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      key: const Key('custom_color_preview'),
+                      width: 26,
+                      height: 26,
+                      decoration: BoxDecoration(
+                        color: _pendingColor,
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: const Color(0xFFCBD5E1)),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Preview Teks',
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                          color: _pendingColor,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Container(
+              height: 44,
+              width: 122,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF1F5F9),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFFE2E8F0)),
+              ),
+              child: Row(
+                children: [
+                  const Text(
+                    'Hex',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF64748B),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: TextField(
+                      controller: _hexController,
+                      onChanged: _onHexChanged,
+                      maxLength: 7,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF1E293B),
+                      ),
+                      decoration: const InputDecoration(
+                        counterText: '',
+                        isDense: true,
+                        border: InputBorder.none,
+                        contentPadding: EdgeInsets.zero,
+                        hintText: '#E38B37',
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 14),
+
+        // 4. Tombol Simpan & Gunakan
         SizedBox(
-          width: 28,
-          child: Text(
-            '$value',
-            textAlign: TextAlign.end,
-            style: const TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              color: Color(0xFF475569),
+          width: double.infinity,
+          child: ElevatedButton.icon(
+            onPressed: _handleAddAndApply,
+            icon: const Icon(Icons.add_rounded, size: 18),
+            label: const Text(
+              'Tambah & Gunakan Warna',
+              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+            ),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF4F46E5),
+              foregroundColor: Colors.white,
+              elevation: 0,
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
             ),
           ),
         ),
