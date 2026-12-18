@@ -326,4 +326,22 @@ class StorageService {
     await prefs.remove(_securityQuestionKey);
     await prefs.remove(_securityAnswerKey);
   }
+
+  // --- Note Text Custom Colors ---
+  static const String _customNoteTextColorsKey = 'pref_custom_note_text_colors_v1';
+
+  Future<List<int>> getCustomNoteTextColors() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getStringList(_customNoteTextColorsKey);
+    if (raw == null) return [];
+    return raw.map((e) => int.tryParse(e)).whereType<int>().toList();
+  }
+
+  Future<void> saveCustomNoteTextColors(List<int> colorValues) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(
+      _customNoteTextColorsKey,
+      colorValues.map((e) => e.toString()).toList(),
+    );
+  }
 }
