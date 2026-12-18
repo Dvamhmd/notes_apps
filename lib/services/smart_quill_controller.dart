@@ -122,9 +122,12 @@ class SmartQuillController extends QuillController {
       shouldNotifyListeners: shouldNotifyListeners,
     );
 
-    // Auto-detect links if text was inserted or changed
-    if (data is String && data.isNotEmpty) {
+    // Auto-detect links if text was inserted, deleted, or changed
+    if ((data is String && data.isNotEmpty) || len > 0) {
       LinkService.autoFormatLinks(document);
+    }
+
+    if (data is String && data.isNotEmpty) {
       if (!RichClipboardService.isApplyingRichPaste &&
           !kIsWeb &&
           defaultTargetPlatform == TargetPlatform.android &&

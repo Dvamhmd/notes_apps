@@ -5,9 +5,15 @@ import 'package:url_launcher/url_launcher.dart';
 import '../widgets/custom_selection_controls.dart';
 
 class LinkService {
-  /// Regex pattern to detect URLs starting with http://, https://, www., or valid domain names
+  /// Regex pattern to detect email addresses (local-part@domain)
+  static final RegExp emailRegex = RegExp(
+    r'[a-zA-Z0-9_][a-zA-Z0-9._%+-]*@(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}',
+    caseSensitive: false,
+  );
+
+  /// Regex pattern to detect URLs starting with http://, https://, www., or valid domain names (excluding emails)
   static final RegExp urlRegex = RegExp(
-    r'(https?:\/\/[^\s<>()]+|www\.[^\s<>()]+|(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+(?:com|org|net|edu|gov|io|id|dev|co|app|me|info|biz|tech|xyz|site|online|store|club|vip|live|top|pro|tv|cc|link|ai|gg|so|fm|page|wiki)(?:\/[^\s<>()]*)?)',
+    r'(https?:\/\/[^\s<>()]+|(?<![a-zA-Z0-9@._%+-])www\.(?:[^\s<>()@/]+)(?:\/[^\s<>()]*)?(?![a-zA-Z0-9._%+-]*@(?:[a-zA-Z0-9-]+\.)+[a-zA-Z]{2,})|(?<![a-zA-Z0-9@._%+-])(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+(?:com|org|net|edu|gov|io|id|dev|co|app|me|info|biz|tech|xyz|site|online|store|club|vip|live|top|pro|tv|cc|link|ai|gg|so|fm|page|wiki)(?:\/[^\s<>()]*)?(?![a-zA-Z0-9._%+-]*@(?:[a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}))',
     caseSensitive: false,
   );
 
@@ -34,6 +40,8 @@ class LinkService {
   static bool isValidUrl(String text) {
     final trimmed = text.trim();
     if (trimmed.isEmpty) return false;
+    final emailMatch = emailRegex.firstMatch(trimmed);
+    if (emailMatch != null && emailMatch.group(0) == trimmed) return false;
     final match = urlRegex.firstMatch(trimmed);
     return match != null && match.group(0) == trimmed;
   }
@@ -50,12 +58,83 @@ class LinkService {
     }
   }
 
-  /// Automatically scans document plain text and applies LinkAttribute to URL ranges
+  static bool _isEmailDerivedLink(String linkValue, String emailLower) {
+    final lowerLink = linkValue.trim().toLowerCase();
+    if (lowerLink.startsWith('mailto:')) return true;
+    final stripped = lowerLink
+        .replaceFirst(RegExp(r'^https?:\/\/'), '')
+        .replaceAll(RegExp(r'\/+$'), '');
+    if (stripped.isEmpty) return false;
+    return emailLower.contains(stripped);
+  }
+
+  /// Automatically scans document plain text and applies LinkAttribute to URL ranges,
+  /// ensuring email addresses (both local part and domain) remain plain text.
   static void autoFormatLinks(Document doc) {
     final plainText = doc.toPlainText();
-    final matches = urlRegex.allMatches(plainText);
+    final urlMatches = urlRegex.allMatches(plainText).toList();
+    final rawEmailMatches = emailRegex.allMatches(plainText);
 
-    for (final match in matches) {
+    final emailRanges = <({int start, int end, String emailLower})>[];
+    for (final m in rawEmailMatches) {
+      final enclosedByUrl = urlMatches.any(
+        (u) => u.start < m.start && u.end >= m.end,
+      );
+      if (enclosedByUrl) continue;
+
+      var start = m.start;
+      if (start >= 7 &&
+          plainText.substring(start - 7, start).toLowerCase() == 'mailto:') {
+        start -= 7;
+      }
+      emailRanges.add((
+        start: start,
+        end: m.end,
+        emailLower: m.group(0)!.toLowerCase(),
+      ));
+    }
+
+    if (emailRanges.isNotEmpty) {
+      final clearOps = <({int start, int length})>[];
+      var offset = 0;
+      for (final op in doc.toDelta().toList()) {
+        final len = op.length ?? 0;
+        final opEnd = offset + len;
+        final linkAttr = op.attributes?[Attribute.link.key];
+        if (linkAttr != null && len > 0) {
+          final linkStr = linkAttr.toString();
+          for (final email in emailRanges) {
+            if (opEnd <= email.start || offset >= email.end) continue;
+            if (_isEmailDerivedLink(linkStr, email.emailLower)) {
+              final overlapStart = offset > email.start ? offset : email.start;
+              final overlapEnd = opEnd < email.end ? opEnd : email.end;
+              if (overlapEnd > overlapStart) {
+                clearOps.add((
+                  start: overlapStart,
+                  length: overlapEnd - overlapStart,
+                ));
+              }
+            }
+          }
+        }
+        offset = opEnd;
+      }
+
+      for (final clearOp in clearOps) {
+        doc.format(
+          clearOp.start,
+          clearOp.length,
+          Attribute.clone(Attribute.link, null),
+        );
+      }
+    }
+
+    for (final match in urlMatches) {
+      final overlapsEmail = emailRanges.any(
+        (e) => match.start < e.end && match.end > e.start,
+      );
+      if (overlapsEmail) continue;
+
       var rawMatch = match.group(0)!;
       var start = match.start;
       var end = match.end;
