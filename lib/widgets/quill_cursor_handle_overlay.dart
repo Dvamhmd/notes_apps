@@ -430,10 +430,15 @@ class _QuillCursorHandleOverlayState extends State<QuillCursorHandleOverlay>
         onTap: () {
           _showHandle();
           HapticFeedback.selectionClick();
+          if (!widget.focusNode.hasFocus) {
+            widget.focusNode.requestFocus();
+          }
           final rawEditorState =
               widget.editorKey.currentState?.editableTextKey.currentState;
           if (rawEditorState != null) {
-            rawEditorState.showToolbar();
+            if (!rawEditorState.showToolbar()) {
+              rawEditorState.hideToolbar();
+            }
           }
         },
         child: SizedBox(

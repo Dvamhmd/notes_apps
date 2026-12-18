@@ -772,31 +772,7 @@ class _CustomToolbarState extends State<CustomToolbar> {
   }
 
   void _insertDivider(String embedData) {
-    final controller = widget.controller;
-    final index = controller.selection.baseOffset < 0 ? 0 : controller.selection.baseOffset;
-    final length = (controller.selection.extentOffset - index).clamp(0, controller.document.length);
-    final plainText = controller.document.toPlainText();
-
-    int insertPos = index;
-    if (insertPos > 0 && insertPos <= plainText.length && plainText[insertPos - 1] != '\n') {
-      controller.replaceText(insertPos, 0, '\n', TextSelection.collapsed(offset: insertPos + 1));
-      insertPos += 1;
-    }
-
-    controller.replaceText(
-      insertPos,
-      length,
-      BlockEmbed('divider', embedData),
-      TextSelection.collapsed(offset: insertPos + 1),
-    );
-
-    final updatedPlain = controller.document.toPlainText();
-    if (insertPos + 1 >= updatedPlain.length || updatedPlain[insertPos + 1] != '\n') {
-      controller.replaceText(insertPos + 1, 0, '\n', TextSelection.collapsed(offset: insertPos + 2));
-      controller.updateSelection(TextSelection.collapsed(offset: insertPos + 2), ChangeSource.local);
-    } else {
-      controller.updateSelection(TextSelection.collapsed(offset: insertPos + 2), ChangeSource.local);
-    }
+    DividerSheet.insertDivider(widget.controller, embedData);
   }
 
   void _showDividerSheet() async {

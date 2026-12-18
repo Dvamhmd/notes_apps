@@ -13,6 +13,8 @@ import '../utils/note_utils.dart';
 import '../widgets/custom_selection_controls.dart';
 import '../widgets/custom_toolbar.dart';
 import '../widgets/divider_embed_builder.dart';
+import '../widgets/divider_sheet.dart';
+import '../widgets/editor_selection_dropdown.dart';
 import '../widgets/line_spacing_sheet.dart';
 import '../widgets/quill_cursor_handle_overlay.dart';
 
@@ -680,74 +682,33 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     decorationStyle: TextDecorationStyle.solid,
   );
 
+  Future<void> _showDividerSheetFromContextMenu() async {
+    _editorFocusNode.canRequestFocus = false;
+    _editorFocusNode.unfocus();
+    FocusManager.instance.primaryFocus?.unfocus();
+    SystemChannels.textInput.invokeMethod('TextInput.hide');
+
+    try {
+      await DividerSheet.show(
+        context: context,
+        onInsert: (embedData) {
+          DividerSheet.insertDivider(_quillController, embedData);
+          _scheduleAutoSave();
+        },
+      );
+    } finally {
+      _editorFocusNode.canRequestFocus = true;
+    }
+  }
+
   Widget _buildEditorContextMenu(
     BuildContext context,
     QuillRawEditorState rawEditorState,
   ) {
-    final selection = _quillController.selection;
-    final isCollapsed = selection.isCollapsed;
-
-    final items = <ContextMenuButtonItem>[];
-
-    if (!isCollapsed) {
-      items.add(
-        ContextMenuButtonItem(
-          type: ContextMenuButtonType.cut,
-          label: 'Potong',
-          onPressed: () async {
-            rawEditorState.hideToolbar();
-            await RichClipboardService.cutSelection(_quillController);
-          },
-        ),
-      );
-      items.add(
-        ContextMenuButtonItem(
-          type: ContextMenuButtonType.copy,
-          label: 'Salin',
-          onPressed: () async {
-            rawEditorState.hideToolbar();
-            await RichClipboardService.copySelection(_quillController);
-          },
-        ),
-      );
-    }
-
-    items.add(
-      ContextMenuButtonItem(
-        type: ContextMenuButtonType.paste,
-        label: 'Tempel',
-        onPressed: () async {
-          rawEditorState.hideToolbar();
-          await RichClipboardService.paste(_quillController);
-        },
-      ),
-    );
-
-    items.add(
-      ContextMenuButtonItem(
-        type: ContextMenuButtonType.selectAll,
-        label: 'Pilih Semua',
-        onPressed: () {
-          rawEditorState.selectAll(SelectionChangedCause.toolbar);
-        },
-      ),
-    );
-
-    // Append any additional system/custom items (like share)
-    for (final rawItem in rawEditorState.contextMenuButtonItems) {
-      if (rawItem.type != ContextMenuButtonType.cut &&
-          rawItem.type != ContextMenuButtonType.copy &&
-          rawItem.type != ContextMenuButtonType.paste &&
-          rawItem.type != ContextMenuButtonType.selectAll) {
-        items.add(rawItem);
-      }
-    }
-
-    return TextFieldTapRegion(
-      child: AdaptiveTextSelectionToolbar.buttonItems(
-        anchors: rawEditorState.contextMenuAnchors,
-        buttonItems: items,
-      ),
+    return EditorSelectionDropdown(
+      controller: _quillController,
+      rawEditorState: rawEditorState,
+      onInsertDivider: _showDividerSheetFromContextMenu,
     );
   }
 

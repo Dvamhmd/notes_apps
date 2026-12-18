@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter_quill/flutter_quill.dart';
 import 'custom_selection_controls.dart';
 
 class DividerSheet extends StatefulWidget {
@@ -22,6 +23,38 @@ class DividerSheet extends StatefulWidget {
         builder: (ctx) => DividerSheet(onInsert: onInsert),
       );
     });
+  }
+
+  /// Inserts a divider block embed cleanly at the controller's current selection.
+  static void insertDivider(QuillController controller, String embedData) {
+    final selection = controller.selection;
+    final rawStart = selection.isValid ? selection.start : 0;
+    final rawEnd = selection.isValid ? selection.end : rawStart;
+    final index = rawStart.clamp(0, controller.document.length);
+    final length = (rawEnd - index).clamp(0, controller.document.length - index);
+    final plainText = controller.document.toPlainText();
+
+    int insertPos = index;
+    if (insertPos > 0 && insertPos <= plainText.length && plainText[insertPos - 1] != '\n') {
+      controller.replaceText(insertPos, 0, '\n', TextSelection.collapsed(offset: insertPos + 1));
+      insertPos += 1;
+    }
+
+    controller.replaceText(
+      insertPos,
+      length,
+      BlockEmbed('divider', embedData),
+      TextSelection.collapsed(offset: insertPos + 1),
+    );
+
+    final updatedPlain = controller.document.toPlainText();
+    if (insertPos + 1 >= updatedPlain.length || updatedPlain[insertPos + 1] != '\n') {
+      controller.replaceText(insertPos + 1, 0, '\n', TextSelection.collapsed(offset: insertPos + 2));
+    }
+    controller.updateSelection(
+      TextSelection.collapsed(offset: insertPos + 2),
+      ChangeSource.local,
+    );
   }
 
   @override
