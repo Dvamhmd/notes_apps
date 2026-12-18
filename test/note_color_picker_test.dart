@@ -5,7 +5,7 @@ import 'package:notes_app/widgets/custom_toolbar.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
-  testWidgets('Note color picker shows 4 base colors and supports adding/removing custom color', (WidgetTester tester) async {
+  testWidgets('Note color picker shows 6 base colors and supports adding/removing custom color', (WidgetTester tester) async {
     SharedPreferences.setMockInitialValues({});
 
     final doc = Document()..insert(0, 'Contoh teks catatan\n');
@@ -27,12 +27,14 @@ void main() {
     await tester.tap(find.byTooltip('Warna Teks'));
     await tester.pumpAndSettle();
 
-    // Verify 4 basic colors exist under Pilihan Utama
+    // Verify 6 basic colors exist under Pilihan Utama
     expect(find.text('Pilihan Utama'), findsOneWidget);
     expect(find.byTooltip('Hitam (Default)'), findsOneWidget);
-    expect(find.byTooltip('Merah'), findsOneWidget);
     expect(find.byTooltip('Biru'), findsOneWidget);
+    expect(find.byTooltip('Merah'), findsOneWidget);
+    expect(find.byTooltip('Kuning'), findsOneWidget);
     expect(find.byTooltip('Hijau'), findsOneWidget);
+    expect(find.byTooltip('Orange'), findsOneWidget);
     expect(find.text('Warna Custom'), findsNothing);
 
     // Open custom color creator

@@ -32,16 +32,20 @@ class _CustomToolbarState extends State<CustomToolbar> {
 
   static const List<Color> _baseColorPalette = [
     Color(0xFF0F172A), // Hitam / Default
-    Color(0xFFDC2626), // Merah
     Color(0xFF2563EB), // Biru
+    Color(0xFFDC2626), // Merah
+    Color(0xFFEAB308), // Kuning
     Color(0xFF16A34A), // Hijau
+    Color(0xFFEA580C), // Orange
   ];
 
   static const List<String> _baseColorNames = [
     'Hitam (Default)',
-    'Merah',
     'Biru',
+    'Merah',
+    'Kuning',
     'Hijau',
+    'Orange',
   ];
 
   final StorageService _storageService = StorageService();
@@ -530,161 +534,113 @@ class _CustomToolbarState extends State<CustomToolbar> {
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              const Row(
-                                children: [
-                                  Icon(
-                                    Icons.format_size_rounded,
-                                    size: 20,
-                                    color: Color(0xFF4F46E5),
-                                  ),
-                                  SizedBox(width: 8),
-                                  Text(
-                                    'Ukuran Teks',
-                                    style: TextStyle(
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.w700,
-                                      color: Color(0xFF1E293B),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 3,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFFEEF2FF),
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(
-                                    color: const Color(0xFFC7D2FE),
-                                  ),
-                                ),
-                                child: Text(
-                                  '${currentFontSize == currentFontSize.roundToDouble() ? currentFontSize.round() : currentFontSize.toStringAsFixed(1)} pt',
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w600,
-                                    color: Color(0xFF4F46E5),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
-
-                          // --- Atur Manual (Hanya tombol + dan -) ---
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFF8FAFC),
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(color: const Color(0xFFE2E8F0)),
-                            ),
-                            child: Row(
-                              children: [
-                                const Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
+                              const Expanded(
+                                child: Row(
                                   children: [
-                                    Text(
-                                      'Atur Manual',
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w700,
-                                        color: Color(0xFF334155),
-                                      ),
+                                    Icon(
+                                      Icons.format_size_rounded,
+                                      size: 20,
+                                      color: Color(0xFF4F46E5),
                                     ),
-                                    SizedBox(height: 2),
-                                    Text(
-                                      'Gunakan tombol + / - (6 - 96 pt)',
-                                      style: TextStyle(
-                                        fontSize: 10,
-                                        color: Color(0xFF94A3B8),
+                                    SizedBox(width: 8),
+                                    Flexible(
+                                      child: Text(
+                                        'Ukuran Teks',
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.w700,
+                                          color: Color(0xFF1E293B),
+                                        ),
                                       ),
                                     ),
                                   ],
                                 ),
-                                const Spacer(),
-
-                                // Stepper Decrement (-)
-                                Material(
-                                  color: Colors.white,
-                                  borderRadius: BorderRadius.circular(8),
-                                  child: InkWell(
-                                    onTap: () {
-                                      FocusManager.instance.primaryFocus?.unfocus();
-                                      SystemChannels.textInput.invokeMethod('TextInput.hide');
-                                      final double newVal = (currentFontSize - 1).clamp(6.0, 96.0);
-                                      applyCustomSize(newVal);
-                                    },
-                                    borderRadius: BorderRadius.circular(8),
-                                    child: Container(
-                                      width: 34,
-                                      height: 34,
-                                      decoration: BoxDecoration(
-                                        border: Border.all(color: const Color(0xFFCBD5E1)),
-                                        borderRadius: BorderRadius.circular(8),
-                                      ),
-                                      child: const Icon(
-                                        Icons.remove_rounded,
-                                        size: 18,
-                                        color: Color(0xFF475569),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-
-                                // Tampilan Nilai Ukuran (Non-editable, tidak mentrigger keyboard)
-                                Container(
-                                  width: 68,
-                                  height: 34,
-                                  alignment: Alignment.center,
-                                  decoration: BoxDecoration(
+                              ),
+                              const SizedBox(width: 8),
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  // Stepper Decrement (-)
+                                  Material(
                                     color: Colors.white,
                                     borderRadius: BorderRadius.circular(8),
-                                    border: Border.all(color: const Color(0xFF4F46E5), width: 1.5),
-                                  ),
-                                  child: Text(
-                                    '${currentFontSize == currentFontSize.roundToDouble() ? currentFontSize.round() : currentFontSize.toStringAsFixed(1)} pt',
-                                    style: const TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w700,
-                                      color: Color(0xFF1E293B),
+                                    child: InkWell(
+                                      onTap: () {
+                                        FocusManager.instance.primaryFocus?.unfocus();
+                                        SystemChannels.textInput.invokeMethod('TextInput.hide');
+                                        final double newVal = (currentFontSize - 1).clamp(6.0, 96.0);
+                                        applyCustomSize(newVal);
+                                      },
+                                      borderRadius: BorderRadius.circular(8),
+                                      child: Container(
+                                        width: 34,
+                                        height: 34,
+                                        decoration: BoxDecoration(
+                                          border: Border.all(color: const Color(0xFFCBD5E1)),
+                                          borderRadius: BorderRadius.circular(8),
+                                        ),
+                                        child: const Icon(
+                                          Icons.remove_rounded,
+                                          size: 18,
+                                          color: Color(0xFF475569),
+                                        ),
+                                      ),
                                     ),
                                   ),
-                                ),
-                                const SizedBox(width: 8),
+                                  const SizedBox(width: 8),
 
-                                // Stepper Increment (+)
-                                Material(
-                                  color: Colors.white,
-                                  borderRadius: BorderRadius.circular(8),
-                                  child: InkWell(
-                                    onTap: () {
-                                      FocusManager.instance.primaryFocus?.unfocus();
-                                      SystemChannels.textInput.invokeMethod('TextInput.hide');
-                                      final double newVal = (currentFontSize + 1).clamp(6.0, 96.0);
-                                      applyCustomSize(newVal);
-                                    },
-                                    borderRadius: BorderRadius.circular(8),
-                                    child: Container(
-                                      width: 34,
-                                      height: 34,
-                                      decoration: BoxDecoration(
-                                        border: Border.all(color: const Color(0xFFCBD5E1)),
-                                        borderRadius: BorderRadius.circular(8),
-                                      ),
-                                      child: const Icon(
-                                        Icons.add_rounded,
-                                        size: 18,
-                                        color: Color(0xFF475569),
+                                  // Tampilan Nilai Ukuran (Non-editable, tidak mentrigger keyboard)
+                                  Container(
+                                    width: 64,
+                                    height: 34,
+                                    alignment: Alignment.center,
+                                    decoration: BoxDecoration(
+                                      color: Colors.white,
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(color: const Color(0xFF4F46E5), width: 1.5),
+                                    ),
+                                    child: Text(
+                                      '${currentFontSize == currentFontSize.roundToDouble() ? currentFontSize.round() : currentFontSize.toStringAsFixed(1)} pt',
+                                      style: const TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w700,
+                                        color: Color(0xFF1E293B),
                                       ),
                                     ),
                                   ),
-                                ),
-                              ],
-                            ),
+                                  const SizedBox(width: 8),
+
+                                  // Stepper Increment (+)
+                                  Material(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(8),
+                                    child: InkWell(
+                                      onTap: () {
+                                        FocusManager.instance.primaryFocus?.unfocus();
+                                        SystemChannels.textInput.invokeMethod('TextInput.hide');
+                                        final double newVal = (currentFontSize + 1).clamp(6.0, 96.0);
+                                        applyCustomSize(newVal);
+                                      },
+                                      borderRadius: BorderRadius.circular(8),
+                                      child: Container(
+                                        width: 34,
+                                        height: 34,
+                                        decoration: BoxDecoration(
+                                          border: Border.all(color: const Color(0xFFCBD5E1)),
+                                          borderRadius: BorderRadius.circular(8),
+                                        ),
+                                        child: const Icon(
+                                          Icons.add_rounded,
+                                          size: 18,
+                                          color: Color(0xFF475569),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
                           ),
                           const SizedBox(height: 14),
 
